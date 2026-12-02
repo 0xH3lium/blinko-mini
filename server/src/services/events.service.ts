@@ -4,10 +4,8 @@ export type EventType =
   | 'capture.deleted'
   | 'capture.restored'
   | 'capture.bulk'
-  | 'edge.updated'
   | 'reminder.updated'
-  | 'telemetry.updated'
-  | 'sweep.progress';
+  | 'telemetry.updated';
 
 export interface AppEvent {
   type: EventType;

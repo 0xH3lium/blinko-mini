@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Command, Download, FileInput, Layers, Search, Sparkles, Wand2, WandSparkles } from 'lucide-react';
+import { ArrowRight, Download, FileInput, Layers, Search, Sparkles, Target, WandSparkles } from 'lucide-react';
 import { exportUrl, getCaptures } from '../api/client';
-import type { Capture, Mode } from '../types/capture';
+import type { Capture, ViewMode } from '../types/capture';
 import { cn } from '../lib/utils';
+import { KindBadge } from './ui';
 
 export function CommandPalette({
-  open, onClose, onSelect, onCaptureAuto, onCaptureManual, onMode, onBatch, onExtract, onPatchImport, selectedId,
+  open, onClose, onSelect, onCapture, onView, onExtract, onPatchImport, selectedId,
 }: {
   open: boolean;
   onClose: () => void;
   onSelect: (capture: Capture) => void;
-  onCaptureAuto: () => void;
-  onCaptureManual: () => void;
-  onMode: (mode: Mode) => void;
-  onBatch: () => void;
+  onCapture: (mode: 'quick' | 'commitment' | 'batch') => void;
+  onView: (view: ViewMode) => void;
   onExtract: () => void;
   onPatchImport: () => void;
   selectedId: string | null;
@@ -52,21 +51,20 @@ export function CommandPalette({
 
   if (!open) return null;
   const actions: Array<{ label: string; hint: string; icon: React.ReactNode; run: () => void; disabled?: boolean }> = [
-    { label: 'New Capture (Quick Rules)', hint: 'auto', icon: <Sparkles size={12} />, run: onCaptureAuto },
-    { label: 'New Capture (Manual)', hint: '⌘M', icon: <Wand2 size={12} />, run: onCaptureManual },
-    { label: 'Batch Paste', hint: 'atomic', icon: <Layers size={12} />, run: onBatch },
-    { label: '1-Click Extract', hint: '⌘E', icon: <WandSparkles size={12} />, run: onExtract },
-    { label: 'Paste AI JSON Patch', hint: 'round-trip', icon: <FileInput size={12} />, run: onPatchImport },
-    { label: 'Switch to Stream', hint: '1', icon: <Command size={12} />, run: () => onMode('stream') },
-    { label: 'Switch to Agenda & Matrix', hint: '2', icon: <Command size={12} />, run: () => onMode('agenda') },
-    { label: 'Switch to Triage', hint: '3', icon: <Command size={12} />, run: () => onMode('triage') },
-    { label: 'Switch to Studio', hint: '4', icon: <Command size={12} />, run: () => onMode('studio') },
+    { label: 'New capture (quick)', hint: '⌘M', icon: <Sparkles size={12} />, run: () => onCapture('quick') },
+    { label: 'New commitment', hint: 'tier', icon: <Target size={12} />, run: () => onCapture('commitment') },
+    { label: 'Batch paste', hint: 'atomic', icon: <Layers size={12} />, run: () => onCapture('batch') },
+    { label: 'Extract for AI', hint: '⌘E', icon: <WandSparkles size={12} />, run: onExtract },
+    { label: 'Paste AI patch', hint: 'round-trip', icon: <FileInput size={12} />, run: onPatchImport },
+    { label: 'Go to Log', hint: '1', icon: <ArrowRight size={12} />, run: () => onView('log') },
+    { label: 'Go to Commitments', hint: '2', icon: <Target size={12} />, run: () => onView('commitments') },
+    { label: 'Go to Settings', hint: '3', icon: <ArrowRight size={12} />, run: () => onView('settings') },
     { label: 'Export JSON', hint: 'backup', icon: <Download size={12} />, run: () => window.open(exportUrl('json'), '_blank') },
-    { label: 'Extract selected capture', hint: selectedId ? 'selected' : 'no selection', icon: <WandSparkles size={12} />, disabled: !selectedId, run: onExtract },
+    { label: 'Extract selected', hint: selectedId ? 'selected' : 'no selection', icon: <WandSparkles size={12} />, disabled: !selectedId, run: onExtract },
   ];
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/60 pt-[12vh] backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/60 pt-[10vh] backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="w-full max-w-[620px] animate-rise overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] shadow-2xl">
         <div className="flex items-center gap-2 border-b border-[var(--border)] px-3.5 py-3">
           <Search size={15} className="text-[var(--muted)]" />
@@ -74,10 +72,10 @@ export function CommandPalette({
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 if (results[0]) { onSelect(results[0]); onClose(); }
-                else if (query.trim()) { onCaptureAuto(); onClose(); }
+                else if (query.trim()) { onCapture('quick'); onClose(); }
               }
             }}
-            placeholder="FTS5 + Query DSL search, or type a command…" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--muted)]" />
+            placeholder="Search captures (FTS + k: t: #tag), or jump…" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--muted)]" />
           <span className="mono rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">esc</span>
         </div>
         <div className="max-h-[55vh] overflow-y-auto p-1.5">
@@ -86,7 +84,7 @@ export function CommandPalette({
               <div className="px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">{busy ? 'Searching…' : `Captures · ${results.length}`}</div>
               {results.map((capture) => (
                 <button key={capture.id} type="button" onClick={() => { onSelect(capture); onClose(); }} className="flex w-full items-center gap-2 rounded px-2 py-2 text-left hover:bg-[var(--surface-hover)]">
-                  <span className="mono text-[9px] uppercase text-[var(--emerald)]">{capture.bucket.slice(0, 3)}</span>
+                  <KindBadge capture={capture} />
                   <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text)]" dir="auto">{capture.content}</span>
                   <ArrowRight size={12} className="text-[var(--muted)]" />
                 </button>

@@ -2,32 +2,13 @@ import type Database from 'better-sqlite3';
 import type { Bot } from 'grammy';
 import { config } from '../config.js';
 import {
-  deleteCaptureFts, deleteOrphanTags, getAgenda, getCapture, getSetting, listDueReminders, setSetting,
-  type Capture, type Reminder,
+  deleteCaptureFts, deleteOrphanTags, getCapture, getCommitments, getSetting, listDueReminders, setSetting,
 } from '../db/queries.js';
-import { sendSchedulerReminder, sendTacticalDigest } from '../bot/bot.js';
+import { sendDigest, sendSchedulerReminder } from '../bot/bot.js';
 import { emit } from '../services/events.service.js';
 
 let timer: NodeJS.Timeout | null = null;
 let busy = false;
-
-export function ttlSweep(db: Database.Database, now = Date.now()): number {
-  const expired = db.prepare('SELECT id, expire_action FROM captures WHERE expires_at IS NOT NULL AND expires_at <= ? AND deleted_at IS NULL').all(now) as Array<{ id: string; expire_action: Capture['expireAction'] }>;
-  let count = 0;
-  for (const row of expired) {
-    if (row.expire_action === 'delete') {
-      db.prepare('DELETE FROM captures WHERE id = ?').run(row.id);
-      deleteCaptureFts(db, row.id);
-    } else if (row.expire_action === 'trash') {
-      db.prepare('UPDATE captures SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, row.id);
-    } else {
-      db.prepare("UPDATE captures SET status = 'archived', updated_at = ? WHERE id = ?").run(now, row.id);
-    }
-    count += 1;
-  }
-  if (count) emit('capture.bulk', { expired: count });
-  return count;
-}
 
 export function emptyTrash(db: Database.Database): number {
   const ids = db.prepare('SELECT id FROM captures WHERE deleted_at IS NOT NULL').all() as Array<{ id: string }>;
@@ -62,21 +43,20 @@ export async function tick(db: Database.Database, bot: Bot): Promise<void> {
     const capture = getCapture(db, reminder.captureId);
     if (!capture) continue;
     try {
-      await sendSchedulerReminder(bot, capture.id, capture.content, reminder);
+      await sendSchedulerReminder(bot, capture);
       db.prepare("UPDATE reminders SET state = 'notified', last_notified_at = ? WHERE capture_id = ?").run(now, reminder.captureId);
       emit('reminder.updated', { captureId: reminder.captureId, state: 'notified' });
     } catch (error) {
       console.error('[Scheduler] reminder notify failed:', error);
     }
   }
-  ttlSweep(db, now);
   runTrashPurge(db, now);
 
-  if (getSetting(db, 'digest_enabled', 'true') === 'true') {
+  if (getSetting(db, 'digest_enabled', 'false') === 'true') {
     const clock = zonedClockIn(db, now);
     if (clock.time === getSetting(db, 'digest_time', '07:55') && getSetting(db, 'last_digest_date', '') !== clock.date) {
       try {
-        await sendTacticalDigest(bot, getAgenda(db, now));
+        await sendDigest(bot, getCommitments(db, now));
         setSetting(db, 'last_digest_date', clock.date);
         emit('telemetry.updated', { digest: clock.date });
       } catch (error) {
@@ -110,5 +90,3 @@ export function stopScheduler(): void {
   clearInterval(timer);
   timer = null;
 }
-
-export type { Reminder };

@@ -6,25 +6,23 @@ process.env.OWNER_TELEGRAM_ID = '777777';
 process.env.DB_PATH = ':memory:';
 
 const {
-  BUCKET_EMOJI, captureKeyboard, formatTime, reminderKeyboard, renderCaptureCard, splitCallback, truncate, triageKeyboard,
+  captureKeyboard, formatDue, formatTime, reminderKeyboard, renderCaptureCard, renderCommitmentCard,
+  renderCommitmentLine, searchKeyboard, splitCallback, truncate,
 } = await import('../src/bot/keyboards.js');
-const { BUCKETS } = await import('../src/db/queries.js');
 type Capture = import('../src/db/queries.js').Capture;
 
 function makeCapture(overrides: Partial<Capture> = {}): Capture {
   return {
-    id: 'cap123', content: 'hello world', bucket: 'idea', status: 'active', isPinned: false,
-    captureMode: 'auto', triaged: false, expiresAt: null, expireAction: 'archive', deletedAt: null,
-    sourceUrl: null, urlTitle: null, urlExcerpt: null, meta: {}, tags: ['x'], fields: {},
-    reminder: null, edgeCount: 0, createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000,
+    id: 'cap123', content: 'hello world', kind: 'log', tier: null, status: 'active', isPinned: false,
+    sourceUrl: null, urlTitle: null, urlExcerpt: null, deletedAt: null, tags: ['x'], reminder: null,
+    createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000,
     ...overrides,
   };
 }
 
-test('splitCallback splits action and rest; ids without colons stay intact', () => {
-  assert.deepEqual(splitCallback('cap:abc123:pin'), { action: 'cap', rest: ['abc123', 'pin'] });
-  assert.deepEqual(splitCallback('cap:abc123:bucket:idea'), { action: 'cap', rest: ['abc123', 'bucket', 'idea'] });
-  assert.deepEqual(splitCallback('tri:bucket:memory:abc'), { action: 'tri', rest: ['bucket', 'memory', 'abc'] });
+test('splitCallback keeps ids intact and reports the action', () => {
+  assert.deepEqual(splitCallback('rem:abc123:done'), { action: 'rem', rest: ['abc123', 'done'] });
+  assert.deepEqual(splitCallback('srch:page:2'), { action: 'srch', rest: ['page', '2'] });
   assert.deepEqual(splitCallback('noop'), { action: 'noop', rest: [] });
 });
 
@@ -34,61 +32,79 @@ test('truncate collapses whitespace and ellipsizes', () => {
   assert.equal(truncate('short', 10), 'short');
 });
 
-test('captureKeyboard marks current bucket, emits stable callbacks, no empty rows', () => {
-  const kb = captureKeyboard(makeCapture({ bucket: 'memory', isPinned: true, triaged: true })).inline_keyboard;
-  const flat = kb.flat();
-  assert.ok(kb.every((row) => row.length > 0), 'no empty keyboard rows');
-  // 6 buckets in rows of 3
-  assert.equal(kb[0]!.length, 3);
-  assert.equal(kb[1]!.length, 3);
-  for (const bucket of BUCKETS) {
-    const btn = flat.find((b) => b.callback_data === `cap:cap123:bucket:${bucket}`);
-    assert.ok(btn, `bucket button ${bucket}`);
+test('compact reminder keyboard offers snoozes; a locked floor reminder offers only execute or drop', () => {
+  const compact = reminderKeyboard('cap123').inline_keyboard.flat();
+  for (const op of ['done', 'snooze1', 'snooze4', 'tomorrow', 'week', 'drop']) {
+    assert.ok(compact.some((button) => button.callback_data === `rem:cap123:${op}`), `op ${op}`);
   }
-  const memoryBtn = flat.find((b) => b.callback_data === 'cap:cap123:bucket:memory')!;
-  assert.ok(memoryBtn.text.includes('●'), 'current bucket marked');
-  assert.ok(!flat.find((b) => b.callback_data === 'cap:cap123:bucket:idea')!.text.includes('●'));
-  assert.ok(flat.some((b) => b.callback_data === 'cap:cap123:pin' && b.text.includes('Unpin')));
-  assert.ok(flat.some((b) => b.callback_data === 'cap:cap123:triage' && b.text.includes('Triaged')));
-  assert.ok(flat.some((b) => b.callback_data === 'cap:cap123:trash'));
-  // every callback_data is within Telegram's 64-byte limit
-  for (const b of flat) assert.ok(Buffer.byteLength(b.callback_data ?? '') <= 64);
-});
+  assert.equal(compact.some((button) => button.callback_data === 'rem:cap123:kill'), false);
 
-test('reminderKeyboard keeps stable rem callbacks and a back button', () => {
-  const flat = reminderKeyboard('cap123').inline_keyboard.flat();
-  for (const op of ['done', 'snooze1', 'snooze4', 'tomorrow', 'week', 'kill']) {
-    assert.ok(flat.some((b) => b.callback_data === `rem:cap123:${op}`), `op ${op}`);
+  const locked = reminderKeyboard('cap123', { locked: true }).inline_keyboard.flat();
+  assert.deepEqual(locked.map((button) => button.callback_data), ['rem:cap123:done', 'rem:cap123:drop']);
+  assert.ok(locked[1]!.text.includes('Accept Failure'));
+  assert.equal(locked.some((button) => (button.callback_data ?? '').includes('snooze')), false);
+
+  for (const button of [...compact, ...locked]) {
+    assert.ok(Buffer.byteLength(button.callback_data ?? '') <= 64);
   }
-  assert.ok(flat.some((b) => b.callback_data === 'cap:cap123:open'));
 });
 
-test('triageKeyboard has bucket row, actions, paging and exit', () => {
-  const flat = triageKeyboard('cap123', 1, 5).inline_keyboard.flat();
-  assert.ok(flat.some((b) => b.callback_data === 'tri:bucket:idea:cap123'));
-  assert.ok(flat.some((b) => b.callback_data === 'tri:triaged:cap123'));
-  assert.ok(flat.some((b) => b.callback_data === 'tri:trash:cap123'));
-  assert.ok(flat.some((b) => b.callback_data === 'tri:skip:cap123'));
-  assert.ok(flat.some((b) => b.callback_data === 'tri:prev:cap123'));
-  assert.ok(flat.some((b) => b.callback_data === 'tri:next:cap123'));
-  assert.ok(flat.some((b) => b.text === '2/5'));
-  assert.ok(flat.some((b) => b.callback_data === 'tri:exit'));
+test('capture keyboard exposes done, pin and trash with stable callbacks', () => {
+  const flat = captureKeyboard(makeCapture()).inline_keyboard.flat();
+  assert.ok(flat.some((button) => button.callback_data === 'cap:cap123:done'));
+  assert.ok(flat.some((button) => button.callback_data === 'cap:cap123:pin' && button.text.includes('Pin')));
+  assert.ok(flat.some((button) => button.callback_data === 'cap:cap123:trash'));
+
+  const done = captureKeyboard(makeCapture({ status: 'done', isPinned: true })).inline_keyboard.flat();
+  assert.ok(done.some((button) => button.text.includes('Reopen')));
+  assert.ok(done.some((button) => button.text.includes('Unpin')));
 });
 
-test('renderCaptureCard shows bucket, content, tags, fields, reminder', () => {
-  const card = renderCaptureCard(makeCapture({
-    content: 'x'.repeat(1000), tags: ['work'], fields: { leverage: { captureId: 'cap123', fieldId: 'f', name: 'leverage', valueText: '3', valueNum: 3, source: 'human', locked: true, updatedAt: 1 } },
-    reminder: { captureId: 'cap123', dueAt: 1_700_000_100_000, snoozeCount: 2, recurrence: 'daily', state: 'pending', lastNotifiedAt: null },
-  }), 'UTC');
-  assert.ok(card.startsWith(`${BUCKET_EMOJI.idea} idea`));
-  assert.ok(card.includes('…'), 'long content truncated');
+test('search keyboard pages results and keeps callbacks short', () => {
+  const items = [makeCapture({ id: 'a'.repeat(21), content: 'first' }), makeCapture({ id: 'b'.repeat(21), content: 'second' })];
+  const flat = searchKeyboard(items, 1, 10, 25).inline_keyboard.flat();
+  assert.ok(flat.some((button) => button.callback_data === `srch:open:${'a'.repeat(21)}`));
+  assert.ok(flat.some((button) => button.callback_data === 'srch:page:0'));
+  assert.ok(flat.some((button) => button.callback_data === 'srch:page:2'));
+  assert.ok(flat.some((button) => button.text === '2/3'));
+  for (const button of flat) assert.ok(Buffer.byteLength(button.callback_data ?? '') <= 64);
+});
+
+test('commitment line and card show tier, due time and cap pressure', () => {
+  const reminder = { captureId: 'cap123', dueAt: 1_700_000_100_000, snoozeCount: 2, recurrence: 'daily@08:00', state: 'pending' as const, lastNotifiedAt: null };
+  const line = renderCommitmentLine(makeCapture({ kind: 'commitment', tier: 'floor', reminder }), 'UTC', 3, 5);
+  assert.match(line, /^⏰ \[floor\] Due .+ · 3\/5 active$/);
+
+  const card = renderCommitmentCard(makeCapture({ kind: 'commitment', tier: 'bet', content: 'x'.repeat(600), tags: ['work'], reminder }), 'UTC', true);
+  assert.ok(card.startsWith('[bet] '));
+  assert.ok(card.includes('…'));
   assert.ok(card.includes('#work'));
-  assert.ok(card.includes('leverage=3'));
-  assert.ok(card.includes('↻ daily'));
+  assert.ok(card.includes('↻ daily@08:00'));
   assert.ok(card.includes('snoozed 2×'));
+  assert.ok(card.includes('cap reached'));
+  assert.ok(card.includes('OVERDUE'));
+
+  const plain = renderCommitmentCard(makeCapture({ kind: 'commitment', tier: 'floor' }), 'UTC', false);
+  assert.ok(plain.includes('[floor] hello world'));
+  assert.equal(plain.includes('Due'), false);
 });
 
-test('formatTime formats in a timezone', () => {
+test('capture card labels kind, status, tags, reminder and source', () => {
+  const card = renderCaptureCard(makeCapture({
+    kind: 'commitment', tier: 'floor', status: 'active', isPinned: true, tags: ['work'],
+    sourceUrl: 'https://example.com/article',
+    reminder: { captureId: 'cap123', dueAt: 1_700_000_100_000, snoozeCount: 1, recurrence: null, state: 'pending', lastNotifiedAt: null },
+  }), 'UTC');
+  assert.ok(card.startsWith('commitment/floor · 📌'));
+  assert.ok(card.includes('#work'));
+  assert.ok(card.includes('🔗 https://example.com/article'));
+  assert.ok(card.includes('snoozed 1×'));
+  assert.ok(card.includes('id cap123'));
+  assert.equal(renderCaptureCard(makeCapture(), 'UTC').startsWith('log'), true);
+});
+
+test('formatTime and formatDue are timezone-aware and stable', () => {
   assert.ok(formatTime(1_700_000_000_000, 'UTC').length > 0);
   assert.equal(formatTime(1_700_000_000_000, 'UTC'), formatTime(1_700_000_000_000, 'UTC'));
+  assert.match(formatDue(1_700_000_000_000, 'UTC'), /^\w{3} \d{2}:\d{2}$/);
 });

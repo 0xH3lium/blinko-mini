@@ -4,42 +4,31 @@ import * as chrono from 'chrono-node';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import type Database from 'better-sqlite3';
-import type { Bucket, CustomField } from '../db/queries.js';
-import { getSetting, listFields } from '../db/queries.js';
+import type { CaptureKind, CaptureTier } from '../db/queries.js';
+import { getSetting } from '../db/queries.js';
 import { config } from '../config.js';
 
 const HASHTAG_PATTERN = /(?:^|\s)#([\p{L}\p{N}_-]{1,50})/gu;
 const URL_PATTERN = /https?:\/\/[^\s<>"']+/iu;
+
 export function ownerTimeZone(db?: Database.Database): string {
   return db ? getSetting(db, 'owner_timezone', config.OWNER_TIMEZONE) : config.OWNER_TIMEZONE;
 }
 const TZ = () => ownerTimeZone();
 
-export interface InlineField {
-  valueText: string | null;
-  valueNum: number | null;
-  source: 'syntax';
-}
-
 export interface DeterministicResult {
   text: string;
   tags: string[];
-  bucketHint: Bucket | null;
+  kind: CaptureKind;
+  tier: CaptureTier | null;
+  kindExplicit: boolean;
   parsedDueAt: number | null;
+  recurrence: string | null;
+  isPinned: boolean;
   url: string | null;
   sourceUrl: string | null;
   urlTitle: string | null;
   urlExcerpt: string | null;
-  meta: Record<string, unknown>;
-  manualBypass: boolean;
-  isPinned: boolean;
-  triaged: boolean;
-  expiresAt: number | null;
-  expireAction: 'archive' | 'trash' | 'delete';
-  recurrence: string | null;
-  appendToLast: boolean;
-  linkToLast: boolean;
-  fields: Record<string, InlineField>;
 }
 
 export function extractHashtags(content: string): string[] {
@@ -59,47 +48,38 @@ export function extractUrls(content: string): string[] {
   return [...found];
 }
 
-function stripPrefixHint(content: string): {
+/**
+ * Only three prefixes survive in v3:
+ *   !do / !floor -> commitment + floor tier
+ *   !bet         -> commitment + bet tier
+ *   !pin / 📌    -> pinned
+ */
+function stripKindPrefix(content: string): {
   text: string;
-  bucketHint: Bucket | null;
-  manualBypass: boolean;
-  appendToLast: boolean;
-  linkToLast: boolean;
+  kind: CaptureKind;
+  tier: CaptureTier | null;
+  kindExplicit: boolean;
+  isPinned: boolean;
 } {
   let text = content.trim();
-  let manualBypass = false;
-  let appendToLast = false;
-  let linkToLast = false;
-  let bucketHint: Bucket | null = null;
+  let kind: CaptureKind = 'log';
+  let tier: CaptureTier | null = null;
+  let kindExplicit = false;
 
-  const modifiers: Array<[RegExp, () => void]> = [
-    [/^\+\+\s+/iu, () => { appendToLast = true; }],
-    [/^\^\s+/iu, () => { linkToLast = true; }],
-  ];
-  for (const [pattern, apply] of modifiers) {
-    if (pattern.test(text)) { text = text.replace(pattern, ''); apply(); }
+  const floor = /^!(?:do|floor)\b\s*/iu;
+  const bet = /^!bet\b\s*/iu;
+  if (floor.test(text)) {
+    kind = 'commitment'; tier = 'floor'; kindExplicit = true;
+    text = text.replace(floor, '');
+  } else if (bet.test(text)) {
+    kind = 'commitment'; tier = 'bet'; kindExplicit = true;
+    text = text.replace(bet, '');
   }
-  if (/^!(?:m|raw)\s+/iu.test(text)) { manualBypass = true; text = text.replace(/^!(?:m|raw)\s+/iu, ''); }
 
-  const prefixes: Array<{ pattern: RegExp; bucket: Bucket }> = [
-    { pattern: /^(?:!rem|remind)\s+/iu, bucket: 'reminder' },
-    { pattern: /^(?:m|mem):\s*/iu, bucket: 'memory' },
-    { pattern: /^(?:i|idea):\s*/iu, bucket: 'idea' },
-    { pattern: /^q:\s*/iu, bucket: 'question' },
-    { pattern: /^(?:r|ref):\s*/iu, bucket: 'reference' },
-    { pattern: /^(?:n|noise):\s*/iu, bucket: 'noise' },
-  ];
-  for (const prefix of prefixes) {
-    if (prefix.pattern.test(text)) {
-      bucketHint = prefix.bucket;
-      text = text.replace(prefix.pattern, '');
-      break;
-    }
-  }
-  return { text: text.trim(), bucketHint, manualBypass, appendToLast, linkToLast };
+  const isPinned = /!pin|📌/iu.test(text);
+  text = text.replace(/!pin|📌/giu, ' ').replace(/\s+/gu, ' ').trim();
+  return { text, kind, tier, kindExplicit, isPinned };
 }
-
-export { stripPrefixHint };
 
 function timezoneOffset(timeZone: string, date: Date): number {
   try {
@@ -134,11 +114,29 @@ export function zonedParts(date: Date, timeZone = TZ()): { year: number; month: 
   }
 }
 
+/** Today at HH:MM in the owner's timezone. */
+export function todayAt(hour = 9, minute = 0, now = new Date(), timeZone = TZ()): number {
+  const { year, month, day } = zonedParts(now, timeZone);
+  return localToUtc(Date.UTC(year, month - 1, day, hour, minute, 0, 0), timeZone);
+}
+
 /** Tomorrow at HH:MM in the owner's timezone (never the browser/server local timezone). */
 export function tomorrowAt(hour = 9, minute = 0, now = new Date(), timeZone = TZ()): number {
   const { year, month, day } = zonedParts(now, timeZone);
-  const local = Date.UTC(year, month - 1, day + 1, hour, minute, 0, 0);
-  return localToUtc(local, timeZone);
+  return localToUtc(Date.UTC(year, month - 1, day + 1, hour, minute, 0, 0), timeZone);
+}
+
+/**
+ * Default due time for a commitment that has no explicit date.
+ * A blind now+4h fires at 3am for late-night captures, so clamp to waking hours.
+ */
+export function smartDefaultDueAt(now = new Date(), timeZone = TZ()): number {
+  const { hour } = zonedParts(now, timeZone);
+  if (hour < 7) return todayAt(9, 0, now, timeZone);
+  if (hour >= 19) return tomorrowAt(9, 0, now, timeZone);
+  const plusFour = now.getTime() + 4 * 3_600_000;
+  const latest = todayAt(21, 0, now, timeZone);
+  return plusFour > latest ? tomorrowAt(9, 0, now, timeZone) : plusFour;
 }
 
 export function nextDueAt(recurrence: string, from = Date.now(), timeZone = TZ()): number | null {
@@ -225,7 +223,7 @@ export async function fetchReadable(rawUrl: string): Promise<{ url: string; titl
     for (let hop = 0; hop <= 3; hop += 1) {
       response = await fetch(current, {
         signal: controller.signal, redirect: 'manual',
-        headers: { 'user-agent': 'BlinkoOS/2.0 (+readability)' },
+        headers: { 'user-agent': 'BlinkoOS/3.0 (+readability)' },
       });
       if (response.status < 300 || response.status >= 400) break;
       const location = response.headers.get('location');
@@ -256,54 +254,12 @@ export async function fetchReadable(rawUrl: string): Promise<{ url: string; titl
   }
 }
 
-function fieldValue(field: CustomField, raw: string): { valueText: string | null; valueNum: number | null } {
-  if (field.fieldType === 'score') {
-    const number = Number(raw);
-    return { valueText: Number.isFinite(number) ? String(number) : null, valueNum: Number.isFinite(number) ? number : null };
-  }
-  if (field.fieldType === 'boolean') {
-    const yes = /^(yes|true|1|on|داری|بله)$/i.test(raw);
-    return { valueText: yes ? 'yes' : 'no', valueNum: yes ? 1 : 0 };
-  }
-  return { valueText: raw || null, valueNum: null };
-}
-
-function parseInlineFields(text: string, fields: CustomField[], enabled: boolean): { text: string; fields: Record<string, InlineField> } {
-  const result: Record<string, InlineField> = {};
-  let cleaned = text;
-  if (enabled) {
-    for (const field of fields) {
-      if (field.alias) {
-        const escaped = field.alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const pattern = new RegExp(`!${escaped}(?::|=)?([^\\s#!@]*)\\s*`, 'giu');
-        cleaned = cleaned.replace(pattern, (_match, raw: string) => {
-          const value = fieldValue(field, raw || (field.fieldType === 'boolean' ? 'yes' : ''));
-          result[field.name] = { ...value, source: 'syntax' };
-          return ' ';
-        });
-      }
-      const name = field.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const named = new RegExp(`@${name}\\s*:\\s*("[^"]+"|[^\\s#]+)\\s*`, 'giu');
-      cleaned = cleaned.replace(named, (_match, raw: string) => {
-        result[field.name] = { ...fieldValue(field, raw.replace(/^"|"$/g, '')), source: 'syntax' };
-        return ' ';
-      });
-    }
-  }
-  return { text: cleaned, fields: result };
-}
-
-function parseRecurrenceToken(text: string, timeZone: string): { text: string; recurrence: string | null; dueAt: number | null; expiresAt: number | null } {
+/** `!every 6h`, `!every daily 08:00`, `!every mon,thu 09:00`. */
+function parseRecurrenceToken(text: string, timeZone: string): { text: string; recurrence: string | null; dueAt: number | null } {
   let cleaned = text;
   let recurrence: string | null = null;
   let dueAt: number | null = null;
-  let expiresAt: number | null = null;
 
-  cleaned = cleaned.replace(/!ttl\s+(\d+)\s*([mhd])\b/giu, (_match, count: string, unit: string) => {
-    const ms = Number(count) * ({ m: 60_000, h: 3_600_000, d: 86_400_000 }[unit.toLowerCase() as 'm' | 'h' | 'd']!);
-    expiresAt = Date.now() + ms;
-    return ' ';
-  });
   cleaned = cleaned.replace(/!every\s+(\d+)\s*([mhd])\b/giu, (_match, count: string, unit: string) => {
     recurrence = `every:${count}${unit.toLowerCase()}`;
     dueAt = nextDueAt(recurrence, Date.now(), timeZone) ?? null;
@@ -325,33 +281,34 @@ function parseRecurrenceToken(text: string, timeZone: string): { text: string; r
     dueAt = nextDueAt(recurrence, Date.now(), timeZone) ?? null;
     return ' ';
   });
-  return { text: cleaned, recurrence, dueAt, expiresAt };
+  return { text: cleaned, recurrence, dueAt };
 }
 
 export interface DeterministicOptions {
   skipUrlFetch?: boolean;
   db?: Database.Database;
   now?: Date;
-  fields?: CustomField[];
-  inlineSyntax?: boolean;
 }
 
+/**
+ * Deterministic ingestion. No model calls, no embeddings.
+ * A natural date only becomes a reminder when the capture is a commitment or `!every` is present;
+ * a casual date inside a plain log must never schedule anything.
+ */
 export async function runDeterministic(
   content: string,
   now: Date = new Date(),
   options: DeterministicOptions = {},
 ): Promise<DeterministicResult> {
-  const prefix = stripPrefixHint(content);
-  const fields = options.fields ?? (options.db ? listFields(options.db, true) : []);
-  const inlineEnabled = options.inlineSyntax ?? (options.db ? getSetting(options.db, 'inline_syntax_enabled', 'true') === 'true' : true);
-  const inline = parseInlineFields(prefix.text, inlineEnabled ? fields : [], inlineEnabled);
+  const prefix = stripKindPrefix(content);
   const timeZone = ownerTimeZone(options.db);
-  const recurrence = parseRecurrenceToken(inline.text, timeZone);
-  const isPinned = /!pin|📌/iu.test(recurrence.text);
-  const cleaned = recurrence.text.replace(/!pin|📌/giu, ' ').replace(/\s+/gu, ' ').trim();
+  const recurrence = parseRecurrenceToken(prefix.text, timeZone);
+  const cleaned = recurrence.text.replace(/\s+/gu, ' ').trim();
 
   const tags = extractHashtags(cleaned);
-  const parsedDueAt = recurrence.dueAt ?? parseDueAt(cleaned, now, timeZone);
+  const wantsReminder = prefix.kind === 'commitment' || recurrence.recurrence !== null;
+  const parsedDueAt = recurrence.dueAt ?? (wantsReminder ? parseDueAt(cleaned, now, timeZone) : null);
+
   const url = extractUrls(cleaned)[0] ?? null;
   let sourceUrl: string | null = url;
   let urlTitle: string | null = null;
@@ -364,10 +321,19 @@ export async function runDeterministic(
       urlExcerpt = readable.excerpt || null;
     }
   }
+
   return {
-    text: cleaned, tags, bucketHint: prefix.bucketHint, parsedDueAt, url, sourceUrl, urlTitle, urlExcerpt,
-    meta: {}, manualBypass: prefix.manualBypass, isPinned, triaged: false, expiresAt: recurrence.expiresAt,
-    expireAction: 'archive', recurrence: recurrence.recurrence, appendToLast: prefix.appendToLast, linkToLast: prefix.linkToLast,
-    fields: inline.fields,
+    text: cleaned,
+    tags,
+    kind: prefix.kind,
+    tier: prefix.tier,
+    kindExplicit: prefix.kindExplicit,
+    parsedDueAt,
+    recurrence: recurrence.recurrence,
+    isPinned: prefix.isPinned,
+    url,
+    sourceUrl,
+    urlTitle,
+    urlExcerpt,
   };
 }

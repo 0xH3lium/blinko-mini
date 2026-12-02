@@ -1,15 +1,10 @@
 import { InlineKeyboard } from 'grammy';
-import { BUCKETS, type Bucket, type Capture } from '../db/queries.js';
+import type { Capture, CaptureTier } from '../db/queries.js';
 
-export const BUCKET_EMOJI: Record<Bucket, string> = {
-  idea: '🤯', memory: '🤔', reminder: '🙏', question: '👀', reference: '👌', noise: '🗿',
-};
-
-export const BUCKET_LABELS: Record<Bucket, string> = {
-  idea: 'idea', memory: 'memory', reminder: 'reminder', question: 'question', reference: 'reference', noise: 'noise',
-};
+export const TIER_LABEL: Record<CaptureTier, string> = { floor: 'floor', bet: 'bet' };
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
+const dueFormatters = new Map<string, { day: Intl.DateTimeFormat; time: Intl.DateTimeFormat }>();
 
 /** Cached per timezone; owner timezone rarely changes. */
 export function formatTime(ts: number, timeZone: string): string {
@@ -19,6 +14,19 @@ export function formatTime(ts: number, timeZone: string): string {
     formatters.set(timeZone, formatter);
   }
   return formatter.format(new Date(ts));
+}
+
+/** Compact "Tue 09:00" for one-line commitment confirmations. */
+export function formatDue(ts: number, timeZone: string): string {
+  let pair = dueFormatters.get(timeZone);
+  if (!pair) {
+    pair = {
+      day: new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short' }),
+      time: new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    };
+    dueFormatters.set(timeZone, pair);
+  }
+  return `${pair.day.format(new Date(ts))} ${pair.time.format(new Date(ts))}`;
 }
 
 export function truncate(text: string, max: number): string {
@@ -32,70 +40,40 @@ export function splitCallback(data: string): { action: string; rest: string[] } 
   return { action, rest };
 }
 
-function addBucketRows(kb: InlineKeyboard, current: Bucket | null, prefix: string, perRow = 3, suffix = ''): void {
-  BUCKETS.forEach((bucket, index) => {
-    kb.text(`${BUCKET_EMOJI[bucket]}${bucket === current ? ' ●' : ''}`, `${prefix}:${bucket}${suffix}`);
-    if ((index + 1) % perRow === 0) kb.row();
-  });
-  if (BUCKETS.length % perRow !== 0) kb.row();
-}
-
-/** Per-capture action keyboard: bucket switch, pin/triage/resolve, trash+undo, remind, refresh, close. */
-export function captureKeyboard(capture: Capture): InlineKeyboard {
+/**
+ * Reminder keyboard. A floor commitment at its snooze cap only gets execute-or-drop:
+ * no snooze button may exist once the anti-snooze limit is reached.
+ */
+export function reminderKeyboard(captureId: string, options: { locked?: boolean } = {}): InlineKeyboard {
   const kb = new InlineKeyboard();
-  addBucketRows(kb, capture.bucket, `cap:${capture.id}:bucket`);
-  kb.text(capture.isPinned ? '📌 Unpin' : '📌 Pin', `cap:${capture.id}:pin`)
-    .text(capture.status === 'resolved' ? '↩️ Reopen' : '✅ Resolve', `cap:${capture.id}:resolve`)
-    .text('🗑 Trash', `cap:${capture.id}:trash`)
-    .row()
-    .text(capture.triaged ? '✅ Triaged' : '📥 Triage', `cap:${capture.id}:triage`)
-    .text(leverageLabel(capture), `cap:${capture.id}:leverage`)
-    .text(capture.reminder ? '⏰ Reminder' : '⏰ Set reminder', `cap:${capture.id}:remind`)
-    .row()
-    .text('🔄 Refresh', `cap:${capture.id}:open`)
-    .text('✖ Close', `cap:${capture.id}:close`);
-  return kb;
-}
-
-function leverageLabel(capture: Capture): string {
-  const value = capture.fields.leverage?.valueNum;
-  return `🔥 L${value ?? 0}`;
-}
-
-/** Soft-trash confirmation with one-tap undo. */
-export function undoTrashKeyboard(captureId: string): InlineKeyboard {
-  return new InlineKeyboard().text('↩️ Undo', `cap:${captureId}:restore`);
-}
-
-/** Reminder quick actions; keyboard stays live after each action. */
-export function reminderKeyboard(captureId: string): InlineKeyboard {
-  return new InlineKeyboard()
+  if (options.locked) {
+    return kb.text('Done ✓', `rem:${captureId}:done`).text('Drop (Accept Failure)', `rem:${captureId}:drop`);
+  }
+  return kb
     .text('Done ✓', `rem:${captureId}:done`)
-    .text('Snooze +1h', `rem:${captureId}:snooze1`)
+    .text('+1h', `rem:${captureId}:snooze1`)
     .text('+4h', `rem:${captureId}:snooze4`)
     .row()
     .text('Tomorrow 9am', `rem:${captureId}:tomorrow`)
     .text('+1w', `rem:${captureId}:week`)
-    .text('Kill', `rem:${captureId}:kill`)
-    .row()
-    .text('🗂 Open card', `cap:${captureId}:open`)
-    .text('✖ Close', `cap:${captureId}:close`);
+    .text('Drop', `rem:${captureId}:drop`);
 }
 
-/** One-at-a-time triage card. */
-export function triageKeyboard(captureId: string, index: number, total: number): InlineKeyboard {
-  const kb = new InlineKeyboard();
-  addBucketRows(kb, null, 'tri:bucket', 3, `:${captureId}`);
-  kb.text('✅ Triaged', `tri:triaged:${captureId}`)
-    .text('🗑 Trash', `tri:trash:${captureId}`)
-    .text('⏭ Skip', `tri:skip:${captureId}`)
-    .row()
-    .text('⬅️', `tri:prev:${captureId}`)
-    .text(`${Math.min(index + 1, total)}/${total}`, 'tri:noop')
-    .text('➡️', `tri:next:${captureId}`)
-    .row()
-    .text('✖ Exit triage', 'tri:exit');
-  return kb;
+/** /now card actions: done, optional snoozes, drop. */
+export function commitmentKeyboard(captureId: string, options: { locked?: boolean } = {}): InlineKeyboard {
+  return reminderKeyboard(captureId, options);
+}
+
+/** Single-item card actions: done, pin, trash (+undo). */
+export function captureKeyboard(capture: Capture): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(capture.status === 'done' ? '↩️ Reopen' : 'Done ✓', `cap:${capture.id}:done`)
+    .text(capture.isPinned ? '📌 Unpin' : '📌 Pin', `cap:${capture.id}:pin`)
+    .text('🗑 Trash', `cap:${capture.id}:trash`);
+}
+
+export function undoTrashKeyboard(captureId: string): InlineKeyboard {
+  return new InlineKeyboard().text('↩️ Undo', `cap:${captureId}:restore`);
 }
 
 /** Search results page with per-item open + paging. */
@@ -104,45 +82,52 @@ export function searchKeyboard(items: Capture[], page: number, pageSize: number,
   for (const capture of items) kb.text(truncate(capture.content, 48), `srch:open:${capture.id}`).row();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   kb.text('⬅️', `srch:page:${Math.max(0, page - 1)}`)
-    .text(`${page + 1}/${pages}`, 'tri:noop')
+    .text(`${page + 1}/${pages}`, 'noop')
     .text('➡️', `srch:page:${Math.min(pages - 1, page + 1)}`);
   return kb;
 }
 
-export function digestKeyboard(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text('📥 Triage inbox', 'tri:start')
-    .text('⏰ Reminders', 'cmd:remind')
-    .row()
-    .text('🔄 Refresh', 'dig:refresh');
+function kindLabel(capture: Capture): string {
+  if (capture.kind === 'log') return 'log';
+  return `commitment/${capture.tier ?? 'floor'}`;
 }
 
-/** Capture card text. */
+/** One-line confirmation for a commitment capture: `⏰ [floor] Due Tue 09:00 · 3/5 active`. */
+export function renderCommitmentLine(capture: Capture, timeZone: string, activeCount: number, cap: number): string {
+  const due = capture.reminder ? formatDue(capture.reminder.dueAt, timeZone) : 'no due date';
+  const tier = capture.tier ?? 'floor';
+  return `⏰ [${tier}] Due ${due} · ${activeCount}/${cap} active`;
+}
+
+/** /now card text. */
+export function renderCommitmentCard(capture: Capture, timeZone: string, locked: boolean): string {
+  const lines = [`[${capture.tier ?? 'floor'}] ${truncate(capture.content, 300)}`];
+  if (capture.reminder) {
+    const reminder = capture.reminder;
+    const overdue = reminder.dueAt < Date.now() ? ' · OVERDUE' : '';
+    lines.push(`Due ${formatTime(reminder.dueAt, timeZone)}${reminder.recurrence ? ` · ↻ ${reminder.recurrence}` : ''}${overdue}`);
+    if (reminder.snoozeCount > 0) lines.push(`snoozed ${reminder.snoozeCount}×${locked ? ' · cap reached' : ''}`);
+  }
+  if (capture.tags.length) lines.push(capture.tags.map((tag) => `#${tag}`).join(' '));
+  return lines.join('\n');
+}
+
+/** Capture card text for search results / edits. */
 export function renderCaptureCard(capture: Capture, timeZone: string): string {
   const lines: string[] = [];
   const flags = [
+    kindLabel(capture),
+    capture.status !== 'active' ? capture.status : null,
     capture.isPinned ? '📌' : null,
-    capture.status === 'resolved' ? '✅ resolved' : null,
-    capture.status === 'archived' ? '📦 archived' : null,
-    capture.triaged ? '✔ triaged' : '📥 untriaged',
   ].filter(Boolean);
-  lines.push(`${BUCKET_EMOJI[capture.bucket]} ${capture.bucket}${flags.length ? ` · ${flags.join(' · ')}` : ''}`);
+  lines.push(flags.join(' · '));
   lines.push(truncate(capture.content, 600));
   if (capture.tags.length) lines.push(capture.tags.map((tag) => `#${tag}`).join(' '));
-  const fields = Object.values(capture.fields)
-    .map((field) => `${field.name}=${field.valueText ?? field.valueNum ?? ''}`)
-    .filter((entry) => !entry.endsWith('='));
-  if (fields.length) lines.push(`fields: ${fields.join(' · ')}`);
   if (capture.reminder) {
-    const r = capture.reminder;
-    lines.push(`⏰ due ${formatTime(r.dueAt, timeZone)}${r.recurrence ? ` · ↻ ${r.recurrence}` : ''}${r.snoozeCount ? ` · snoozed ${r.snoozeCount}×` : ''}`);
+    const reminder = capture.reminder;
+    lines.push(`⏰ due ${formatTime(reminder.dueAt, timeZone)}${reminder.recurrence ? ` · ↻ ${reminder.recurrence}` : ''}${reminder.snoozeCount ? ` · snoozed ${reminder.snoozeCount}×` : ''}`);
   }
   if (capture.sourceUrl) lines.push(`🔗 ${truncate(capture.sourceUrl, 120)}`);
   lines.push(`id ${capture.id} · ${formatTime(capture.createdAt, timeZone)}`);
   return lines.join('\n');
-}
-
-/** Triage card text. */
-export function renderTriageCard(capture: Capture, index: number, total: number, timeZone: string): string {
-  return `📥 Triage ${Math.min(index + 1, total)}/${total}\n\n${renderCaptureCard(capture, timeZone)}`;
 }

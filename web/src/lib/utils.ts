@@ -73,3 +73,28 @@ export function firstLineTitle(content: string): string {
 }
 
 export const TAG_HINT = '#تگ / #tag';
+
+export function dueLabel(timestamp: number): string {
+  const date = new Date(timestamp);
+  const now = new Date();
+  const sameDay = date.toDateString() === now.toDateString();
+  const tomorrow = new Date(now.getTime() + 86_400_000);
+  const isTomorrow = date.toDateString() === tomorrow.toDateString();
+  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  if (sameDay) return `today ${time}`;
+  if (isTomorrow) return `tomorrow ${time}`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ` ${time}`;
+}
+
+export function isOverdue(timestamp: number, now = Date.now()): boolean {
+  return timestamp < now;
+}
+
+export function toLocalInput(timestamp: number): string {
+  return new Date(timestamp - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function snippetText(capture: { content: string; snippet?: string }): string {
+  return capture.snippet ?? capture.content;
+}
+

@@ -3,252 +3,223 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
+import { rebuildFts } from './queries.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const schemaPath = resolve(here, 'schema.sql');
 
-export const BUCKET_OPTIONS = {
-  idea: 'A raw spark, hypothesis, or possible direction worth exploring.',
-  memory: 'Durable personal knowledge or a lasting fact to keep verbatim.',
-  reminder: 'A concrete thing the owner must do at a specific time.',
-  question: 'An open question that still needs a real answer.',
-  reference: 'An external source, article, quote, or link worth keeping.',
-  noise: 'Low-value chatter with no lasting action or insight.',
-};
+const CAPTURES_V3_DDL = `CREATE TABLE captures_v3 (
+  id TEXT PRIMARY KEY,
+  content TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'log' CHECK (kind IN ('log', 'commitment')),
+  tier TEXT CHECK (tier IS NULL OR tier IN ('floor', 'bet')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'done', 'dropped', 'archived')),
+  is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
+  source_url TEXT,
+  url_title TEXT,
+  url_excerpt TEXT,
+  deleted_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`;
 
-const DEFAULT_FIELDS = [
-  {
-    id: 'field-leverage', name: 'leverage', alias: 'L', type: 'score', sortOrder: 1,
-    description: 'How much reusable leverage does this capture create?',
-    config: { min: 0, max: 3, rubric: { 0: 'noise', 1: 'minor', 2: 'strong reusable', 3: 'asymmetric lever' } },
-  },
-  { id: 'field-actionable', name: 'actionable', alias: 'act', type: 'boolean', sortOrder: 2, description: 'Has a concrete next action?', config: {} },
-  { id: 'field-falsifiable', name: 'falsifiable', alias: 'fals', type: 'boolean', sortOrder: 3, description: 'Makes a testable claim?', config: {} },
-  {
-    id: 'field-domain', name: 'domain', alias: 'dom', type: 'choice', sortOrder: 4, description: 'Knowledge domain',
-    config: { options: [
-      { value: 'engineering', label: 'Engineering', color: '#34d399' },
-      { value: 'infra', label: 'Infra', color: '#22d3ee' },
-      { value: 'pkm', label: 'PKM', color: '#a78bfa' },
-      { value: 'ops', label: 'Ops', color: '#fbbf24' },
-      { value: 'mindset', label: 'Mindset', color: '#fb7185' },
-      { value: 'general', label: 'General', color: '#64717f' },
-    ] },
-  },
-] as const;
+const TEMPLATES_V3_DDL = `CREATE TABLE extractor_templates_v3 (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT UNIQUE NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  output_mode TEXT NOT NULL DEFAULT 'clipboard' CHECK (output_mode IN ('clipboard', 'download_md', 'download_json', 'obsidian_uri')),
+  preamble TEXT NOT NULL,
+  item_template TEXT NOT NULL,
+  footer TEXT NOT NULL DEFAULT '',
+  is_default INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`;
 
-const DEFAULT_RULES = [
-  {
-    id: 'rule-otp', name: 'Ephemeral OTP / Temp Code', priority: 10,
-    description: 'One-time codes and verification messages expire quickly.',
-    conditions: { matchMode: 'all', regex: '\\b(otp|one[- ]time|رمز\\s*پویا|کد\\s*تایید)\\b', regexFlags: 'iu' },
-    actions: { setBucket: 'noise', addTags: ['ephemeral'], ttlMinutes: 30, expireAction: 'trash', markTriaged: true },
-  },
-  {
-    id: 'rule-url-router', name: 'URL Reference Router', priority: 20,
-    description: 'Links in ideas are external references; add their domain as a tag.',
-    conditions: { matchMode: 'all', hasUrl: true, bucketIn: ['idea'] },
-    actions: { setBucket: 'reference', addTags: ['{{domain}}'] },
-  },
-  {
-    id: 'rule-question', name: 'Question Detector', priority: 30,
-    description: 'Open questions routed to the question bucket.',
-    conditions: { matchMode: 'all', regex: '(\\?$|^(how|why|what|when|where|چرا|چطور|آیا)\\b)', regexFlags: 'iu' },
-    actions: { setBucket: 'question' },
-  },
-  {
-    id: 'rule-actionable', name: 'Actionable Imperative', priority: 40,
-    description: 'Imperative verbs flag a capture as actionable.',
-    conditions: { matchMode: 'all', regex: '^(todo:|solve|calculate|push|plan|fix|build|check|write|implement|study)\\b', regexFlags: 'iu' },
-    actions: { setFields: { actionable: { valueText: 'yes', valueNum: 1 } } },
-  },
-  {
-    id: 'rule-stub', name: 'Short Fragment Flag', priority: 90,
-    description: 'Very short notes without links are stubs.',
-    conditions: { matchMode: 'all', maxLength: 18, hasUrl: false },
-    actions: { addTags: ['stub'] },
-  },
+const DEAD_TABLES = [
+  'custom_fields', 'capture_fields', 'rules', 'capture_edges', 'saved_views',
+  'decision_heads', 'capture_decisions', 'jev_usage',
 ] as const;
 
 const PATCH_FORMAT = `Return ONLY a JSON object (a \`\`\`json fence is fine) with this exact shape:
-{"updates":[{"id":"<capture id>","bucket?":"idea|memory|reminder|question|reference|noise","addTags?":["tag"],"removeTags?":["tag"],"fields?":{"leverage":3,"actionable":true},"status?":"active|resolved|archived","isPinned?":true,"triaged?":true,"reminderDueIso?":"2026-01-01T09:00:00Z","links?":[{"targetId":"<id>","relation":"refines"}]}],
+{"updates":[{"id":"<capture id>","content?":"markdown","kind?":"log|commitment","tier?":"floor|bet|null","status?":"active|done|dropped|archived","isPinned?":true,"addTags?":["tag"],"removeTags?":["tag"],"reminderDueIso?":"2026-01-01T09:00:00Z","recurrence?":"daily@08:00"}],
  "merges?":[{"survivorId":"<id>","absorbIds":["<id>"],"mergedContent?":"markdown"}],
- "newCaptures?":[{"content":"atomic note","bucket":"idea","tags":["tag"],"sourceId":"<id>"}]}`;
+ "newCaptures?":[{"content":"atomic note","kind?":"log|commitment","tier?":"floor|bet","tags":["tag"],"reminderDueIso?":"2026-01-01T09:00:00Z","recurrence?":"daily@08:00"}]}`;
 
 const DEFAULT_TEMPLATES = [
   {
-    id: 'tpl-triage', name: 'AI Triage & Patch (Round-Trip JSON)', slug: 'triage', sortOrder: 1, isDefault: 1, outputMode: 'clipboard',
-    description: 'Emit a patch that the Blinko Patch Importer can apply verbatim.',
-    preamble: `You are an epistemic triage engine. Buckets: {{buckets_schema}}. Active custom fields: {{fields_schema}}. Existing top tags: {{top_tags}}. Today: {{date}}. Items: {{count}}.\nClassify every item. Prefer tags from the existing list. Never invent IDs. ${PATCH_FORMAT}`,
-    item_template: `### {{id}}\n{{content}}\nURL: {{sourceUrl}} — {{urlTitle}}\nFields: {{fields}}\nTags: {{tags}}\nLinks: {{links}}`,
-    footer: '\nApply only high-confidence changes. Leave uncertain fields unset.',
-    includeNeighbors: 1, excludeNoise: 1,
+    id: 'tpl-patch', name: 'AI Structuring & Patch (Round-Trip JSON)', slug: 'patch', sortOrder: 1, isDefault: 1, outputMode: 'clipboard',
+    description: 'Emit a strict v3 patch the Blinko Patch Importer can apply verbatim.',
+    preamble: `You are a capture structuring engine for a two-kind system: "log" (a note, no obligation) and "commitment" (a promise with a due date). Commitments carry a tier: "floor" (high-downside obligation that must not be snoozed away) or "bet" (optional high-upside). Today: {{date}}. Items: {{count}}. Query: {{query}}.
+Active commitments right now: {{active_commitments}}. The hard active-commitment cap is enforced by the app — never propose a patch that leaves more active commitments than the cap; close (status done/dropped) as many as you open.
+Existing top tags: {{top_tags}}. Prefer those tags. Never invent capture ids.
+${PATCH_FORMAT}`,
+    item_template: `### {{id}}
+kind: {{kind}} · tier: {{tier}} · status: {{status}} · due: {{dueAtIso}}
+tags: {{tags}}
+{{content}}
+URL: {{sourceUrl}} — {{urlTitle}}
+Excerpt: {{urlExcerpt}}`,
+    footer: '\nApply only high-confidence changes. Leave uncertain fields unset. Omit ids you do not change.',
   },
   {
-    id: 'tpl-ontology', name: 'Ontology Heist (Mechanistic Extraction)', slug: 'ontology', sortOrder: 2, isDefault: 0, outputMode: 'clipboard',
-    description: 'Strip-mine notes and URLs for mechanisms, invariants and boundaries.',
-    preamble: `Strip-mine the following {{count}} notes for state variables, conserved invariants, failure boundaries, saddle points and mathematical/code formulations. Quote the source. Today: {{date}}.\nBuckets: {{buckets_schema}}. Fields: {{fields_schema}}.`,
-    item_template: `[{{id}}|{{bucket}}|{{tags}}] {{content}}\n{{urlExcerpt}}\n{{fields}}`,
-    footer: '\nFinish with a one-page consolidated mechanism map.',
-    includeNeighbors: 1, excludeNoise: 1,
+    id: 'tpl-pack', name: 'Problem / Study Pack', slug: 'pack', sortOrder: 2, isDefault: 0, outputMode: 'download_md',
+    description: 'Clean structured dossier from selected logs and URL excerpts for external synthesis.',
+    preamble: `# Problem / Study Pack\n\nGenerated {{date}} · {{count}} captures · query: {{query}}\n\nActive commitments: {{active_commitments}}`,
+    item_template: `## {{createdAtIso}} · {{kind}}{{tier}} · {{tags}}\n\n{{content}}\n\n{{urlTitle}} {{sourceUrl}}\n{{urlExcerpt}}`,
+    footer: '\n## Synthesis\nGroup the material into: the core problem, what is known, what is unknown, and the next concrete test.',
   },
   {
-    id: 'tpl-obsidian', name: 'Obsidian Atomic Notes', slug: 'obsidian', sortOrder: 3, isDefault: 0, outputMode: 'obsidian_uri',
-    description: 'YAML frontmatter + wikilinks for an Obsidian vault.',
-    preamble: 'Render each capture as an atomic Obsidian note with YAML frontmatter and [[wikilinks]] from linked captures.',
-    item_template: `---\nid: {{id}}\ncreated: {{createdAtIso}}\nbucket: {{bucket}}\ntags: {{tags}}\nfields: {{fields}}\n---\n\n{{content}}\n\n{{links}}`,
-    footer: '', includeNeighbors: 1, excludeNoise: 0,
+    id: 'tpl-draft', name: 'Concise Message / Action Draft', slug: 'draft', sortOrder: 3, isDefault: 0, outputMode: 'clipboard',
+    description: 'Turn dumped notes into short, direct messages or concrete two-minute next steps.',
+    preamble: `Turn the following {{count}} notes into either (a) a short, direct message I can send, or (b) a concrete two-minute next step. No preamble, no filler. Today: {{date}}.`,
+    item_template: `[{{id}}|{{kind}}{{tier}}] {{content}}`,
+    footer: '\nOutput: one message draft per thread, then a numbered list of next steps that each take under two minutes.',
   },
   {
-    id: 'tpl-notebooklm', name: 'NotebookLM Source Pack', slug: 'notebooklm', sortOrder: 4, isDefault: 0, outputMode: 'download_md',
-    description: 'Clean chronological dossier grouped by bucket and tags.',
-    preamble: '# Source Pack\n\nGenerated {{date}} · {{count}} captures · query: {{query}}\n\nBuckets: {{buckets_schema}}',
-    item_template: `## {{createdAtIso}} · {{bucket}} · {{tags}}\n{{content}}\n{{urlTitle}}: {{sourceUrl}}\n{{urlExcerpt}}`,
-    footer: '', includeNeighbors: 0, excludeNoise: 1,
-  },
-  {
-    id: 'tpl-sprint', name: 'Execution Sprint Compiler', slug: 'sprint', sortOrder: 5, isDefault: 0, outputMode: 'download_md',
-    description: 'Critical-path execution order with timeboxes and a kill-list.',
-    preamble: 'Turn these {{count}} captures into a ruthless critical path: dependencies, timeboxes, and a kill-list. Fields: {{fields_schema}}',
-    item_template: `- {{id}} [{{bucket}}] {{content}} ({{fields}}) -> {{links}}`,
-    footer: '\n## Kill-list\nDrop anything without an owner or next action.',
-    includeNeighbors: 1, excludeNoise: 1,
-  },
-  {
-    id: 'tpl-compact', name: 'Raw Ultra-Compact Context', slug: 'compact', sortOrder: 6, isDefault: 0, outputMode: 'clipboard',
-    description: 'Minimum token density: [id|bucket|tags] content.',
-    preamble: '', item_template: '[{{id}}|{{bucket}}|{{tags}}] {{content}}', footer: '',
-    includeNeighbors: 0, excludeNoise: 1,
+    id: 'tpl-compact', name: 'Raw Ultra-Compact Context', slug: 'compact', sortOrder: 4, isDefault: 0, outputMode: 'clipboard',
+    description: 'Minimum token density: [id|kind tier|tags] content.',
+    preamble: '',
+    item_template: '[{{id}}|{{kind}}{{tier}}|{{tags}}] {{content}}',
+    footer: '',
   },
 ] as const;
 
 const DEFAULT_SETTINGS: Record<string, string> = {
   owner_timezone: config.OWNER_TIMEZONE,
-  burst_window_sec: '180',
-  stub_max_chars: '20',
-  stale_days: '14',
+  active_commitment_cap: '5',
+  floor_max_snoozes: '2',
   trash_retention_days: '30',
-  default_reminder_hours: '4',
-  digest_enabled: 'true',
+  digest_enabled: 'false',
   digest_time: '07:55',
+  last_digest_date: '',
   obsidian_vault: '',
   obsidian_folder: 'Inbox/Blinko',
-  inline_syntax_enabled: 'true',
-  last_digest_date: '',
 };
 
-const DEFAULT_VIEWS = [
-  { id: 'view-high-leverage', name: 'High Leverage', query: 'leverage>=2 status:active', sort: 'recent', sortOrder: 0 },
-  { id: 'view-actionable-open', name: 'Actionable Open', query: 'actionable:yes status:active', sort: 'recent', sortOrder: 1 },
-  { id: 'view-unread-links', name: 'Unread Links', query: 'b:reference has:url status:active', sort: 'recent', sortOrder: 2 },
-] as const;
+function tableExists(db: Database.Database, table: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
+}
 
-/** Upgrade v1 databases in place: add columns, move decisions into fields, drop Jev tables. */
-export function runMigrations(db: Database.Database): void {
-  const hasColumn = (table: string, column: string): boolean =>
-    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((row) => row.name === column);
-  const hasTable = (table: string): boolean =>
-    (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { 1: number } | undefined) !== undefined;
+function columnsOf(db: Database.Database, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name);
+}
 
-  db.transaction(() => {
-    for (const [column, ddl] of [
-      ['triaged', "ALTER TABLE captures ADD COLUMN triaged INTEGER NOT NULL DEFAULT 0 CHECK (triaged IN (0, 1))"],
-      ['expires_at', 'ALTER TABLE captures ADD COLUMN expires_at INTEGER'],
-      ['expire_action', "ALTER TABLE captures ADD COLUMN expire_action TEXT NOT NULL DEFAULT 'archive' CHECK (expire_action IN ('archive','trash','delete'))"],
-      ['deleted_at', 'ALTER TABLE captures ADD COLUMN deleted_at INTEGER'],
-    ] as const) {
-      if (!hasColumn('captures', column)) db.exec(ddl);
+/** Rebuild the v2 `captures` table into the v3 two-kind shape without losing data. */
+function migrateCaptures(db: Database.Database): void {
+  const hasReminders = tableExists(db, 'reminders');
+  const reminderIds = new Set<string>(
+    hasReminders
+      ? (db.prepare(`SELECT capture_id FROM reminders WHERE state IN ('pending','notified')`).all() as Array<{ capture_id: string }>).map((row) => row.capture_id)
+      : [],
+  );
+  const canTag = tableExists(db, 'tags') && tableExists(db, 'capture_tags');
+
+  const rows = db.prepare('SELECT * FROM captures').all() as Array<Record<string, unknown>>;
+  db.exec(CAPTURES_V3_DDL);
+
+  const insert = db.prepare(
+    `INSERT INTO captures_v3 (id, content, kind, tier, status, is_pinned, source_url, url_title, url_excerpt, deleted_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const findTag = db.prepare('SELECT id FROM tags WHERE name = ?');
+  const insertTag = db.prepare('INSERT OR IGNORE INTO tags (name) VALUES (?)');
+  const linkTag = db.prepare('INSERT OR IGNORE INTO capture_tags (capture_id, tag_id) VALUES (?, ?)');
+
+  for (const row of rows) {
+    const id = String(row.id);
+    const legacyBucket = typeof row.bucket === 'string' ? row.bucket : 'idea';
+    const isCommitment = legacyBucket === 'reminder' || reminderIds.has(id);
+    const rawStatus = typeof row.status === 'string' ? row.status : 'active';
+    const status = rawStatus === 'resolved' ? 'done'
+      : rawStatus === 'archived' ? 'archived'
+        : rawStatus === 'done' || rawStatus === 'dropped' ? rawStatus
+          : 'active';
+    const createdAt = Number(row.created_at ?? Date.now());
+    insert.run(
+      id, String(row.content ?? ''), isCommitment ? 'commitment' : 'log', isCommitment ? 'floor' : null,
+      status, Number(row.is_pinned ?? 0) === 1 ? 1 : 0,
+      (row.source_url as string | null) ?? null, (row.url_title as string | null) ?? null, (row.url_excerpt as string | null) ?? null,
+      row.deleted_at === null || row.deleted_at === undefined ? null : Number(row.deleted_at),
+      createdAt, Number(row.updated_at ?? createdAt),
+    );
+    // Old non-generic buckets become tags so nothing is silently lost.
+    if (canTag && (legacyBucket === 'memory' || legacyBucket === 'question' || legacyBucket === 'reference')) {
+      insertTag.run(legacyBucket);
+      const tag = findTag.get(legacyBucket) as { id: number } | undefined;
+      if (tag) linkTag.run(id, tag.id);
     }
-    if (!hasColumn('reminders', 'recurrence')) db.exec('ALTER TABLE reminders ADD COLUMN recurrence TEXT');
+  }
 
-    db.exec(`
-      CREATE INDEX IF NOT EXISTS idx_captures_deleted ON captures (deleted_at);
-      CREATE INDEX IF NOT EXISTS idx_captures_expires ON captures (expires_at);
-      CREATE INDEX IF NOT EXISTS idx_captures_triaged ON captures (triaged, deleted_at, created_at DESC);
-    `);
+  db.exec('DROP TABLE captures');
+  db.exec('ALTER TABLE captures_v3 RENAME TO captures');
+}
 
-    // Old manual captures were already reviewed; auto captures start in the Inbox.
-    db.exec("UPDATE captures SET triaged = 1 WHERE capture_mode = 'manual' AND triaged = 0");
+/** Rebuild extractor_templates without include_neighbors / exclude_noise, preserving user edits. */
+function rebuildExtractorTemplates(db: Database.Database): void {
+  const rows = db.prepare('SELECT * FROM extractor_templates').all() as Array<Record<string, unknown>>;
+  db.exec(TEMPLATES_V3_DDL);
+  const insert = db.prepare(
+    `INSERT INTO extractor_templates_v3
+       (id, name, slug, description, output_mode, preamble, item_template, footer, is_default, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  for (const row of rows) {
+    insert.run(
+      String(row.id), String(row.name ?? row.slug ?? row.id), String(row.slug ?? row.id), String(row.description ?? ''),
+      String(row.output_mode ?? 'clipboard'), String(row.preamble ?? ''), String(row.item_template ?? '{{content}}'),
+      String(row.footer ?? ''), Number(row.is_default ?? 0) === 1 ? 1 : 0, Number(row.sort_order ?? 0),
+      Number(row.created_at ?? Date.now()), Number(row.updated_at ?? Date.now()),
+    );
+  }
+  db.exec('DROP TABLE extractor_templates');
+  db.exec('ALTER TABLE extractor_templates_v3 RENAME TO extractor_templates');
+}
 
-    if (hasTable('decision_heads')) {
-      const aliases: Record<string, string> = { leverage: 'L', actionable: 'act', falsifiable: 'fals', domain: 'dom' };
-      const heads = db.prepare('SELECT * FROM decision_heads').all() as Array<{
-        id: string; name: string; primitive: string; instructions: string; config_json: string; active: number; sort_order: number; created_at: number;
-      }>;
-      const insertField = db.prepare(
-        `INSERT OR IGNORE INTO custom_fields
-           (id, name, alias, field_type, description, config_json, show_in_stream, active, sort_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-      );
-      for (const head of heads) {
-        if (head.name === 'bucket') continue;
-        const name = head.name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
-        if (!name) continue;
-        const type = head.primitive === 'noul' ? 'boolean' : head.primitive;
-        insertField.run(`field-${name}`, name, aliases[name] ?? null, type, head.instructions, head.config_json, head.active, head.sort_order, head.created_at);
-      }
+/**
+ * Idempotent in-place upgrade. v2 is detected by `captures.bucket` existing without `captures.kind`.
+ * Safe to run on a fresh (empty) database and on an already-v3 database.
+ */
+export function runMigrations(db: Database.Database): boolean {
+  const hasCaptures = tableExists(db, 'captures');
+  const isV2 = hasCaptures && columnsOf(db, 'captures').includes('bucket') && !columnsOf(db, 'captures').includes('kind');
+  const needsTemplateRebuild = tableExists(db, 'extractor_templates')
+    && (columnsOf(db, 'extractor_templates').includes('include_neighbors') || columnsOf(db, 'extractor_templates').includes('exclude_noise'));
+  const deadTables = DEAD_TABLES.filter((table) => tableExists(db, table));
+  if (!isV2 && !needsTemplateRebuild && deadTables.length === 0) return false;
 
-      if (hasTable('capture_decisions')) {
-        const decisions = db.prepare('SELECT * FROM capture_decisions').all() as Array<{
-          capture_id: string; head_id: string; value_text: string | null; value_num: number | null; source: string; updated_at: number;
-        }>;
-        const insertFieldValue = db.prepare(
-          `INSERT OR IGNORE INTO capture_fields
-             (capture_id, field_id, value_text, value_num, source, locked, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        );
-        for (const decision of decisions) {
-          const head = heads.find((row) => row.id === decision.head_id);
-          if (!head || head.name === 'bucket') continue;
-          const name = head.name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
-          const source = decision.source === 'human' ? 'human' : decision.source === 'jev' ? 'rule' : 'rule';
-          insertFieldValue.run(decision.capture_id, `field-${name}`, decision.value_text, decision.value_num, source, source === 'human' ? 1 : 0, decision.updated_at);
-        }
-      }
-    }
-    db.exec('DROP TABLE IF EXISTS capture_decisions; DROP TABLE IF EXISTS decision_heads; DROP TABLE IF EXISTS jev_usage;');
-  })();
+  // Must run outside the transaction: PRAGMA foreign_keys is a no-op inside one.
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      if (isV2) migrateCaptures(db);
+      if (needsTemplateRebuild) rebuildExtractorTemplates(db);
+      for (const table of deadTables) db.exec(`DROP TABLE IF EXISTS ${table}`);
+      if (tableExists(db, 'captures') && tableExists(db, 'captures_fts')
+        && tableExists(db, 'tags') && tableExists(db, 'capture_tags')) rebuildFts(db);
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+  return true;
 }
 
 function seed(db: Database.Database): void {
   const now = Date.now();
-  runMigrations(db);
-  const insertField = db.prepare(
-    `INSERT OR IGNORE INTO custom_fields
-       (id, name, alias, field_type, description, config_json, show_in_stream, active, sort_order, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`,
-  );
-  for (const field of DEFAULT_FIELDS) {
-    insertField.run(field.id, field.name, field.alias, field.type, field.description, JSON.stringify(field.config), field.sortOrder, now);
-  }
-
-  const insertRule = db.prepare(
-    `INSERT OR IGNORE INTO rules
-       (id, name, description, enabled, priority, stop_on_match, conditions_json, actions_json, created_at, updated_at)
-     VALUES (?, ?, ?, 1, ?, 0, ?, ?, ?, ?)`,
-  );
-  for (const rule of DEFAULT_RULES) {
-    insertRule.run(rule.id, rule.name, rule.description, rule.priority, JSON.stringify(rule.conditions), JSON.stringify(rule.actions), now, now);
-  }
-
   const insertTemplate = db.prepare(
     `INSERT OR IGNORE INTO extractor_templates
-       (id, name, slug, description, output_mode, preamble, item_template, footer, include_neighbors, exclude_noise, is_default, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, name, slug, description, output_mode, preamble, item_template, footer, is_default, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const template of DEFAULT_TEMPLATES) {
-    insertTemplate.run(template.id, template.name, template.slug, template.description, template.outputMode, template.preamble, template.item_template, template.footer, template.includeNeighbors, template.excludeNoise, template.isDefault, template.sortOrder, now, now);
+    insertTemplate.run(template.id, template.name, template.slug, template.description, template.outputMode,
+      template.preamble, template.item_template, template.footer, template.isDefault, template.sortOrder, now, now);
   }
 
   const insertSetting = db.prepare('INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)');
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(key, value, now);
-
-  const insertView = db.prepare(
-    `INSERT OR IGNORE INTO saved_views (id, name, query, sort, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-  );
-  for (const view of DEFAULT_VIEWS) {
-    insertView.run(view.id, view.name, view.query, view.sort, view.sortOrder, now);
-  }
 }
 
 export function createDatabase(dbPath: string): Database.Database {
@@ -260,8 +231,12 @@ export function createDatabase(dbPath: string): Database.Database {
   db.pragma('busy_timeout = 5000');
   db.pragma('cache_size = -6000');
   db.pragma('mmap_size = 0');
+  // Migrate first: the v3 index on `kind` cannot be created while a v2 `captures` table exists.
+  const migrated = runMigrations(db);
   db.exec(readFileSync(schemaPath, 'utf8'));
   seed(db);
+  // A v2 database has no FTS table yet, so the upgrade could not index the migrated rows above.
+  if (migrated) rebuildFts(db);
   return db;
 }
 

@@ -7,18 +7,14 @@ const ALLOWED_UPDATES = ['message', 'edited_message', 'message_reaction', 'callb
 
 // Telegram command menu (native picker + autocomplete). Keep in sync with bot.command(...).
 const BOT_COMMANDS = [
-  { command: 'help', description: 'How it works + interactive controls' },
-  { command: 'inbox', description: 'Interactive one-at-a-time triage' },
-  { command: 'triage', description: 'Inbox / stubs / bursts / stale counts' },
-  { command: 'remind', description: 'Live reminder cards' },
-  { command: 'digest', description: 'Tactical briefing' },
-  { command: 'search', description: 'Query DSL search, paginated' },
+  { command: 'help', description: 'How capture + commitments work' },
+  { command: 'now', description: 'Active commitments + cap' },
+  { command: 'search', description: 'FTS5 + DSL search, paginated' },
+  { command: 'extract', description: 'Compiled Markdown for an external AI' },
   { command: 'batch', description: 'Collect notes; /done to save all' },
   { command: 'done', description: 'Save queued batch notes' },
   { command: 'cancel', description: 'Clear pending input / batch' },
-  { command: 'extract', description: 'Compiled prompt as Markdown' },
-  { command: 'rules', description: 'Active rules + hit counts' },
-  { command: 'web', description: 'PC War Room magic link + code' },
+  { command: 'web', description: 'Panel magic link + code' },
 ] as const;
 
 let pollingActive = false;

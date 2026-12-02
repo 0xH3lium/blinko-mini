@@ -1,44 +1,31 @@
 import type Database from 'better-sqlite3';
 import {
-  BUCKETS, CAPTURE_STATUSES, captureFromRow, deleteCaptureFts, deleteFieldValue, deleteOrphanTags,
-  getCapture, getCaptureRow, getFieldsForCapture, getField, getReminder, getSetting, listCaptures, listTags, setCaptureTags, syncCaptureFts,
-  upsertFieldValue, upsertReminder,
-  type Bucket, type Capture, type CaptureFilters, type CapturePage, type CaptureStatus,
-  type EdgeRelation, type FieldSource,
+  CAPTURE_KINDS, CAPTURE_STATUSES, CAPTURE_TIERS, deleteCaptureFts, deleteOrphanTags,
+  getCapture, getCaptureRow, getReminder, getSetting, listCaptures, listTags, setCaptureTags, syncCaptureFts,
+  upsertReminder,
+  type Capture, type CaptureFilters, type CaptureKind, type CapturePage, type CaptureStatus, type CaptureTier,
 } from '../db/queries.js';
 import { fetchReadable, nextDueAt, tomorrowAt } from '../engine/deterministic.js';
-import { insertEdge, deleteEdge } from '../db/queries.js';
+import {
+  activeCommitmentCap, activeCommitmentCount, assertCanOpenCommitment, capMessage, floorMaxSnoozes,
+} from './commitments.js';
+import { ServiceError } from './errors.js';
 import { emit } from './events.service.js';
 
-export class ServiceError extends Error {
-  constructor(message: string, public readonly status: 400 | 404 = 400) {
-    super(message);
-    this.name = 'ServiceError';
-  }
-}
-
-export interface FieldPatch {
-  valueText?: string | null;
-  valueNum?: number | null;
-  source?: FieldSource;
-}
+export { ServiceError };
 
 export interface UpdateCaptureInput {
   content?: string;
-  bucket?: Bucket;
+  kind?: CaptureKind;
+  tier?: CaptureTier | null;
   status?: CaptureStatus;
   isPinned?: boolean;
-  captureMode?: 'auto' | 'manual';
-  triaged?: boolean;
   touch?: boolean;
-  expiresAt?: number | null;
-  expireAction?: 'archive' | 'trash' | 'delete';
   deletedAt?: number | null;
   tags?: string[];
   sourceUrl?: string | null;
   urlTitle?: string | null;
   urlExcerpt?: string | null;
-  meta?: Record<string, unknown>;
   createdAt?: number;
   reminder?: {
     dueAt: number;
@@ -46,21 +33,25 @@ export interface UpdateCaptureInput {
     snoozeCount?: number;
     recurrence?: string | null;
   } | null;
-  fields?: Record<string, FieldPatch | null>;
 }
 
 export type BulkAction =
-  | { type: 'bucket'; value: Bucket }
+  | { type: 'kind'; value: CaptureKind }
+  | { type: 'tier'; value: CaptureTier }
   | { type: 'status'; value: CaptureStatus }
   | { type: 'isPinned'; value: boolean }
-  | { type: 'triaged'; value: boolean }
   | { type: 'addTags'; value: string[] }
   | { type: 'removeTags'; value: string[] }
-  | { type: 'setField'; name: string; value: string | number | boolean | null }
   | { type: 'trash' }
   | { type: 'restore' };
 
-export type ReminderAction = 'done' | 'snooze1' | 'snooze4' | 'tomorrow' | 'week' | 'kill';
+export type ReminderAction = 'done' | 'snooze1' | 'snooze4' | 'tomorrow' | 'week' | 'drop';
+
+const SNOOZE_ACTIONS: ReminderAction[] = ['snooze1', 'snooze4', 'tomorrow', 'week'];
+
+function isActiveCommitment(row: { kind: string; status: string; deleted_at: number | null }): boolean {
+  return row.kind === 'commitment' && row.status === 'active' && row.deleted_at === null;
+}
 
 export class CapturesService {
   constructor(readonly db: Database.Database) {}
@@ -75,31 +66,35 @@ export class CapturesService {
     const current = getCaptureRow(this.db, id);
     if (!current) return undefined;
     if (patch.content !== undefined && !patch.content.trim()) throw new ServiceError('content must be non-empty');
-    if (patch.bucket !== undefined && !BUCKETS.includes(patch.bucket)) throw new ServiceError('invalid bucket');
+    if (patch.kind !== undefined && !CAPTURE_KINDS.includes(patch.kind)) throw new ServiceError('invalid kind');
+    if (patch.tier !== undefined && patch.tier !== null && !CAPTURE_TIERS.includes(patch.tier)) throw new ServiceError('invalid tier');
     if (patch.status !== undefined && !CAPTURE_STATUSES.includes(patch.status)) throw new ServiceError('invalid status');
+
+    const nextKind: CaptureKind = patch.kind ?? current.kind;
+    const nextTier: CaptureTier | null = nextKind === 'log' ? null : (patch.tier ?? current.tier ?? 'floor');
+    const nextStatus: CaptureStatus = patch.status ?? current.status;
+    const nextDeleted = patch.deletedAt === undefined ? current.deleted_at : patch.deletedAt;
+
+    const opensSlot = nextKind === 'commitment' && nextStatus === 'active' && nextDeleted === null && !isActiveCommitment(current);
+    if (opensSlot) assertCanOpenCommitment(this.db);
 
     this.db.transaction(() => {
       const sets: string[] = [];
       const params: unknown[] = [];
       const set = (column: string, value: unknown) => { sets.push(`${column} = ?`); params.push(value); };
       if (patch.content !== undefined) set('content', patch.content);
-      if (patch.bucket !== undefined) set('bucket', patch.bucket);
+      if (patch.kind !== undefined) set('kind', nextKind);
+      set('tier', nextTier);
       if (patch.status !== undefined) set('status', patch.status);
       if (patch.isPinned !== undefined) set('is_pinned', patch.isPinned ? 1 : 0);
-      if (patch.captureMode !== undefined) set('capture_mode', patch.captureMode);
-      if (patch.triaged !== undefined) set('triaged', patch.triaged ? 1 : 0);
-      if (patch.expiresAt !== undefined) set('expires_at', patch.expiresAt);
-      if (patch.expireAction !== undefined) set('expire_action', patch.expireAction);
       if (patch.deletedAt !== undefined) set('deleted_at', patch.deletedAt);
       if (patch.sourceUrl !== undefined) set('source_url', patch.sourceUrl);
       if (patch.urlTitle !== undefined) set('url_title', patch.urlTitle);
       if (patch.urlExcerpt !== undefined) set('url_excerpt', patch.urlExcerpt);
-      if (patch.meta !== undefined) set('meta', JSON.stringify(patch.meta));
       if (patch.createdAt !== undefined) set('created_at', patch.createdAt);
-      if (patch.touch || sets.length) {
-        if (!sets.includes('updated_at')) set('updated_at', Date.now());
-        this.db.prepare(`UPDATE captures SET ${sets.join(', ')} WHERE id = ?`).run(...params, id);
-      }
+      set('updated_at', Date.now());
+      this.db.prepare(`UPDATE captures SET ${sets.join(', ')} WHERE id = ?`).run(...params, id);
+
       if (patch.tags !== undefined) {
         setCaptureTags(this.db, id, patch.tags);
         deleteOrphanTags(this.db);
@@ -119,27 +114,40 @@ export class CapturesService {
           });
         }
       }
-      for (const [key, value] of Object.entries(patch.fields ?? {})) {
-        const field = getField(this.db, key);
-        if (!field) throw new ServiceError(`Unknown field: ${key}`, 404);
-        if (value === null) { deleteFieldValue(this.db, id, field.id); continue; }
-        upsertFieldValue(this.db, id, field.id, {
-          valueText: value.valueText ?? null, valueNum: value.valueNum ?? null,
-          source: value.source ?? 'human', locked: (value.source ?? 'human') === 'human',
-        });
+      if (patch.status === 'done' || patch.status === 'dropped') {
+        const reminder = getReminder(this.db, id);
+        if (reminder) {
+          upsertReminder(this.db, id, {
+            dueAt: reminder.dueAt, recurrence: reminder.recurrence, snoozeCount: reminder.snoozeCount,
+            state: patch.status === 'done' ? 'done' : 'killed', lastNotifiedAt: reminder.lastNotifiedAt,
+          });
+        }
       }
       syncCaptureFts(this.db, id);
     })();
+
     const updated = getCapture(this.db, id);
     emit('capture.updated', updated);
     return updated;
   }
 
-  /** Shared by bot callbacks, Agenda quick actions and Inspector. All timezone math is server-side. */
+  /** Shared by bot callbacks, Commitments view and Inspector. All timezone math is server-side. */
   reminderAction(id: string, action: ReminderAction): Capture | undefined {
-    const reminder = getReminder(this.db, id);
+    const capture = getCapture(this.db, id);
+    if (!capture) return undefined;
+    const reminder = capture.reminder;
     if (!reminder) return undefined;
+
+    const isSnooze = SNOOZE_ACTIONS.includes(action);
+    if (isSnooze && capture.kind === 'commitment' && capture.tier === 'floor') {
+      const limit = floorMaxSnoozes(this.db);
+      if (reminder.snoozeCount >= limit) {
+        throw new ServiceError('Snooze limit reached for floor commitment. Complete it or drop it.', 400);
+      }
+    }
+
     const timeZone = getSetting(this.db, 'owner_timezone', 'Asia/Tehran');
+    const now = Date.now();
     let dueAt = reminder.dueAt;
     let state: 'pending' | 'notified' | 'done' | 'killed' = 'pending';
     let status: CaptureStatus | undefined;
@@ -147,25 +155,28 @@ export class CapturesService {
 
     if (action === 'done') {
       if (reminder.recurrence) {
-        dueAt = nextDueAt(reminder.recurrence, Date.now(), timeZone) ?? dueAt + 86_400_000;
+        dueAt = nextDueAt(reminder.recurrence, now, timeZone) ?? dueAt + 86_400_000;
         snoozeCount = 0;
       } else {
         state = 'done';
-        status = 'resolved';
+        status = 'done';
       }
-    } else if (action === 'kill') state = 'killed';
-    else {
-      const now = Date.now();
+    } else if (action === 'drop') {
+      state = 'killed';
+      status = 'dropped';
+    } else {
       if (action === 'snooze1') dueAt = now + 3_600_000;
       else if (action === 'snooze4') dueAt = now + 4 * 3_600_000;
       else if (action === 'tomorrow') dueAt = tomorrowAt(9, 0, new Date(now), timeZone);
-      else if (action === 'week') dueAt = now + 7 * 86_400_000;
+      else dueAt = now + 7 * 86_400_000;
       snoozeCount += 1;
     }
+
     this.db.transaction(() => {
       upsertReminder(this.db, id, { dueAt, state, snoozeCount, recurrence: reminder.recurrence, lastNotifiedAt: null });
-      if (status) this.db.prepare('UPDATE captures SET status = ?, updated_at = ? WHERE id = ?').run(status, Date.now(), id);
+      if (status) this.db.prepare('UPDATE captures SET status = ?, updated_at = ? WHERE id = ?').run(status, now, id);
     })();
+
     const updated = getCapture(this.db, id);
     emit('reminder.updated', { captureId: id, state, dueAt });
     emit('capture.updated', updated);
@@ -174,7 +185,8 @@ export class CapturesService {
 
   /** Soft-delete by default; permanent=true is handled by the route calling hardDelete. */
   remove(id: string): boolean {
-    const result = this.db.prepare('UPDATE captures SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL').run(Date.now(), Date.now(), id);
+    const now = Date.now();
+    const result = this.db.prepare('UPDATE captures SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL').run(now, now, id);
     if (result.changes > 0) emit('capture.deleted', { id });
     return result.changes > 0;
   }
@@ -192,6 +204,9 @@ export class CapturesService {
   }
 
   restore(id: string): boolean {
+    const row = getCaptureRow(this.db, id);
+    if (!row || row.deleted_at === null) return false;
+    if (isActiveCommitment({ ...row, deleted_at: null })) assertCanOpenCommitment(this.db);
     const restored = this.db.transaction(() => {
       const result = this.db.prepare('UPDATE captures SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL').run(Date.now(), id);
       if (result.changes > 0) syncCaptureFts(this.db, id);
@@ -199,18 +214,6 @@ export class CapturesService {
     })();
     if (restored) emit('capture.restored', { id });
     return restored;
-  }
-
-  addEdge(sourceId: string, targetId: string, relation: EdgeRelation, note?: string | null): void {
-    if (sourceId === targetId) throw new ServiceError('A capture cannot link to itself');
-    if (!getCaptureRow(this.db, sourceId) || !getCaptureRow(this.db, targetId)) throw new ServiceError('Capture not found', 404);
-    insertEdge(this.db, sourceId, targetId, relation, note ?? null);
-    emit('edge.updated', { sourceId, targetId, relation });
-  }
-
-  removeEdge(sourceId: string, targetId: string, relation: EdgeRelation): void {
-    deleteEdge(this.db, sourceId, targetId, relation);
-    emit('edge.updated', { sourceId, targetId, relation, removed: true });
   }
 
   async fetchUrlMetadata(id: string, url?: string): Promise<Capture | undefined> {
@@ -229,44 +232,70 @@ export class CapturesService {
   }
 
   bulkAction(ids: string[], action: BulkAction): { affected: number } {
-    const existing = ids.filter((id) => getCaptureRow(this.db, id) !== undefined);
-    let impacted: string[] = [];
+    const rows = ids.map((id) => getCaptureRow(this.db, id)).filter((row): row is NonNullable<typeof row> => row !== undefined);
+    this.assertBulkCap(rows, action);
+
+    const existing = rows.map((row) => row.id);
     this.db.transaction(() => {
-      if (action.type === 'trash') {
-        impacted = existing.filter((id) => this.db.prepare('UPDATE captures SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL').run(Date.now(), Date.now(), id).changes > 0);
-      } else if (action.type === 'restore') {
-        impacted = existing.filter((id) => this.db.prepare('UPDATE captures SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL').run(id).changes > 0);
-        for (const id of impacted) syncCaptureFts(this.db, id);
-      } else if (action.type === 'setField') {
-        const field = getField(this.db, action.name);
-        if (!field) throw new ServiceError(`Unknown field: ${action.name}`, 404);
-        for (const id of existing) {
-          if (getFieldsForCapture(this.db, id)[field.name]?.locked) continue;
-          const text = action.value === null ? null : typeof action.value === 'number' ? String(action.value) : String(action.value);
-          const numeric = typeof action.value === 'number' ? action.value : typeof action.value === 'boolean' ? (action.value ? 1 : 0) : Number(text);
-          upsertFieldValue(this.db, id, field.id, { valueText: text, valueNum: Number.isFinite(numeric) ? numeric : null, source: 'human', locked: true });
-        }
-        impacted = existing;
-      } else {
-        for (const id of existing) {
-          const capture = getCapture(this.db, id);
-          if (!capture) continue;
-          if (action.type === 'bucket') this.db.prepare('UPDATE captures SET bucket = ?, updated_at = ? WHERE id = ?').run(action.value, Date.now(), id);
-          else if (action.type === 'status') this.db.prepare('UPDATE captures SET status = ?, updated_at = ? WHERE id = ?').run(action.value, Date.now(), id);
-          else if (action.type === 'isPinned') this.db.prepare('UPDATE captures SET is_pinned = ?, updated_at = ? WHERE id = ?').run(action.value ? 1 : 0, Date.now(), id);
-          else if (action.type === 'triaged') this.db.prepare('UPDATE captures SET triaged = ?, updated_at = ? WHERE id = ?').run(action.value ? 1 : 0, Date.now(), id);
-          else if (action.type === 'addTags') setCaptureTags(this.db, id, [...new Set([...capture.tags, ...action.value])]);
-          else if (action.type === 'removeTags') {
-            const removed = new Set(action.value);
-            setCaptureTags(this.db, id, capture.tags.filter((tag) => !removed.has(tag)));
+      for (const id of existing) {
+        const capture = getCapture(this.db, id);
+        if (!capture) continue;
+        if (action.type === 'trash') {
+          this.db.prepare('UPDATE captures SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL').run(Date.now(), Date.now(), id);
+        } else if (action.type === 'restore') {
+          this.db.prepare('UPDATE captures SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL').run(Date.now(), id);
+        } else if (action.type === 'kind') {
+          const tier = action.value === 'log' ? null : (capture.tier ?? 'floor');
+          this.db.prepare('UPDATE captures SET kind = ?, tier = ?, updated_at = ? WHERE id = ?').run(action.value, tier, Date.now(), id);
+        } else if (action.type === 'tier') {
+          this.db.prepare("UPDATE captures SET kind = 'commitment', tier = ?, updated_at = ? WHERE id = ?").run(action.value, Date.now(), id);
+        } else if (action.type === 'status') {
+          this.db.prepare('UPDATE captures SET status = ?, updated_at = ? WHERE id = ?').run(action.value, Date.now(), id);
+          if (action.value === 'done' || action.value === 'dropped') {
+            const reminder = getReminder(this.db, id);
+            if (reminder) {
+              upsertReminder(this.db, id, {
+                dueAt: reminder.dueAt, recurrence: reminder.recurrence, snoozeCount: reminder.snoozeCount,
+                state: action.value === 'done' ? 'done' : 'killed', lastNotifiedAt: reminder.lastNotifiedAt,
+              });
+            }
           }
-          syncCaptureFts(this.db, id);
+        } else if (action.type === 'isPinned') {
+          this.db.prepare('UPDATE captures SET is_pinned = ?, updated_at = ? WHERE id = ?').run(action.value ? 1 : 0, Date.now(), id);
+        } else if (action.type === 'addTags') {
+          setCaptureTags(this.db, id, [...new Set([...capture.tags, ...action.value])]);
+        } else if (action.type === 'removeTags') {
+          const removed = new Set(action.value);
+          setCaptureTags(this.db, id, capture.tags.filter((tag) => !removed.has(tag)));
         }
-        impacted = existing;
+        syncCaptureFts(this.db, id);
       }
+      deleteOrphanTags(this.db);
     })();
-    emit('capture.bulk', { affected: impacted.length, ids: impacted, action: action.type });
-    return { affected: impacted.length };
+
+    emit('capture.bulk', { affected: existing.length, ids: existing, action: action.type });
+    return { affected: existing.length };
+  }
+
+  private assertBulkCap(
+    rows: Array<{ kind: string; status: string; deleted_at: number | null }>,
+    action: BulkAction,
+  ): void {
+    const openable = rows.filter((row) => row.status === 'active' && row.deleted_at === null);
+    let opens = 0;
+    if (action.type === 'kind' && action.value === 'commitment') {
+      opens = openable.filter((row) => row.kind !== 'commitment').length;
+    } else if (action.type === 'tier') {
+      opens = openable.filter((row) => row.kind !== 'commitment').length;
+    } else if (action.type === 'status' && action.value === 'active') {
+      opens = rows.filter((row) => row.kind === 'commitment' && row.deleted_at === null && row.status !== 'active').length;
+    } else if (action.type === 'restore') {
+      opens = rows.filter((row) => row.kind === 'commitment' && row.status === 'active' && row.deleted_at !== null).length;
+    }
+    if (opens === 0) return;
+    const projected = activeCommitmentCount(this.db) + opens;
+    const cap = activeCommitmentCap(this.db);
+    if (projected > cap) throw new ServiceError(capMessage(projected, cap), 409);
   }
 }
 
@@ -281,5 +310,3 @@ export function initCapturesService(db: Database.Database): CapturesService {
   if (!service || service.db !== db) service = new CapturesService(db);
   return service;
 }
-
-export { captureFromRow };

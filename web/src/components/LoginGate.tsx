@@ -30,7 +30,7 @@ export function LoginGate({ onAuthed }: { onAuthed: () => void }) {
           </span>
           <div>
             <h1 className="font-semibold tracking-[0.18em] text-[var(--text)]">BLINKO//OS</h1>
-            <p className="text-[11px] text-[var(--muted)]">PC WAR ROOM · SESSION GATE</p>
+            <p className="text-[11px] text-[var(--muted)]">CAPTURE · COMMITMENT · EXTRACT</p>
           </div>
         </div>
 

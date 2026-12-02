@@ -8,49 +8,109 @@ process.env.OWNER_TIMEZONE = 'Asia/Tehran';
 
 const { createDatabase } = await import('../src/db/client.js');
 const {
-  getCapture, getCaptureDetail, getField, getReminder, listCaptures, listRules, setCaptureTags,
-  syncCaptureFts, upsertFieldValue, upsertReminder, getSetting, setSetting,
+  getCapture, getCommitments, getReminder, listCaptures, setSetting, upsertReminder, upsertTemplate,
 } = await import('../src/db/queries.js');
-const { runDeterministic, extractHashtags, assertSafeUrl, fetchReadable, nextDueAt, tomorrowAt } = await import('../src/engine/deterministic.js');
-const { evaluateRules, executeRuleSweep, previewRuleSweep } = await import('../src/engine/rules.js');
+const {
+  runDeterministic, extractHashtags, assertSafeUrl, fetchReadable, nextDueAt, smartDefaultDueAt, tomorrowAt,
+} = await import('../src/engine/deterministic.js');
 const { ingestCaptureAuto, ingestBatch, createCaptureManual, mergeCaptures, reextractEdited } = await import('../src/engine/pipeline.js');
-const { findRelatedCaptures, findDuplicates } = await import('../src/engine/similarity.js');
 const { compileExtraction } = await import('../src/engine/extractor.js');
 const { parsePatch, previewPatch, applyPatch } = await import('../src/engine/patcher.js');
-const { ttlSweep, runTrashPurge } = await import('../src/engine/scheduler.js');
+const { runTrashPurge, emptyTrash } = await import('../src/engine/scheduler.js');
 const { initCapturesService } = await import('../src/services/captures.service.js');
+const { ServiceError } = await import('../src/services/errors.js');
 
-test('inline micro-syntax parses bucket, fields, TTL, recurrence, pin, append and link', async () => {
+const isServiceError = (status: number) => (error: unknown) => error instanceof ServiceError && error.status === status;
+
+function tehranHour(ts: number): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', hourCycle: 'h23' }).format(new Date(ts));
+}
+
+test('minimal micro-syntax: only !do/!floor, !bet, !pin/📌 and !every survive', async () => {
   const db = createDatabase(':memory:');
-  const result = await runDeterministic('i: Solve chapter 1 #reservoir !L3 !act @domain:infra !pin !ttl 15m !every day 8am', new Date(), { db, skipUrlFetch: true });
-  assert.equal(result.bucketHint, 'idea');
-  assert.deepEqual(result.tags, ['reservoir']);
-  assert.equal(result.fields.leverage?.valueNum, 3);
-  assert.equal(result.fields.actionable?.valueText, 'yes');
-  assert.equal(result.fields.domain?.valueText, 'infra');
-  assert.equal(result.isPinned, true);
-  assert.ok(result.expiresAt && result.expiresAt > Date.now());
-  assert.equal(result.recurrence, 'daily@08:00');
-  assert.ok(result.parsedDueAt && result.parsedDueAt > Date.now());
-  assert.match(result.text, /Solve chapter 1/);
-  assert.doesNotMatch(result.text, /!L3|!ttl|!every|!pin|@domain/);
+  const floor = await runDeterministic('!do pay rent #money', new Date(), { db, skipUrlFetch: true });
+  assert.equal(floor.kind, 'commitment');
+  assert.equal(floor.tier, 'floor');
+  assert.equal(floor.kindExplicit, true);
+  assert.deepEqual(floor.tags, ['money']);
+  assert.equal(floor.text, 'pay rent #money');
+  assert.doesNotMatch(floor.text, /!do/);
 
-  const append = await runDeterministic('++ extra detail', new Date(), { db, skipUrlFetch: true });
-  assert.equal(append.appendToLast, true);
-  const link = await runDeterministic('^ connected note', new Date(), { db, skipUrlFetch: true });
-  assert.equal(link.linkToLast, true);
+  const bet = await runDeterministic('!bet launch the side project', new Date(), { db, skipUrlFetch: true });
+  assert.equal(bet.kind, 'commitment');
+  assert.equal(bet.tier, 'bet');
+
+  const pinned = await runDeterministic('!pin read this twice', new Date(), { db, skipUrlFetch: true });
+  assert.equal(pinned.isPinned, true);
+  assert.equal(pinned.kind, 'log');
+  assert.equal(pinned.text, 'read this twice');
+
+  const emojiPin = await runDeterministic('📌 keep this', new Date(), { db, skipUrlFetch: true });
+  assert.equal(emojiPin.isPinned, true);
+  assert.equal(emojiPin.text, 'keep this');
+
+  // Every v2 prefix / operator is now inert text, never a hidden field or bucket.
+  const legacy = await runDeterministic('i: idea with !L3 !ttl 15m ++ extra ^ link !m raw', new Date(), { db, skipUrlFetch: true });
+  assert.equal(legacy.kind, 'log');
+  assert.equal(legacy.tier, null);
+  assert.ok(legacy.text.includes('i:'));
+  assert.ok(legacy.text.includes('!ttl 15m'));
+  assert.ok(legacy.text.includes('++'));
+
+  const recurrence = await runDeterministic('!every 6h water the plants', new Date(), { db, skipUrlFetch: true });
+  assert.equal(recurrence.recurrence, 'every:6h');
+  assert.ok(recurrence.parsedDueAt && recurrence.parsedDueAt > Date.now());
+  assert.equal(recurrence.text, 'water the plants');
+
   assert.deepEqual(extractHashtags('note #انرژی and #work_2'), ['انرژی', 'work_2']);
   const weekly = nextDueAt('weekly:mon,thu@09:00', Date.now());
   assert.ok(weekly && weekly > Date.now());
-  const tomorrow = tomorrowAt(9, 0, new Date('2026-01-01T12:00:00Z'), 'Asia/Tehran');
-  const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', hourCycle: 'h23' }).format(new Date(tomorrow));
-  assert.equal(hour, '09');
+  assert.equal(tehranHour(tomorrowAt(9, 0, new Date('2026-01-01T12:00:00Z'), 'Asia/Tehran')), '09');
   db.close();
 });
 
-test('SSRF guard blocks a 302 redirect to localhost', async () => {
+test('a casual date inside a log never schedules a reminder; a commitment always does', async () => {
+  const db = createDatabase(':memory:');
+  const now = new Date('2026-01-01T12:00:00Z');
+
+  const casual = await runDeterministic('lunch with Sara tomorrow at 3pm', now, { db, skipUrlFetch: true });
+  assert.equal(casual.kind, 'log');
+  assert.equal(casual.parsedDueAt, null);
+  const casualCapture = await ingestCaptureAuto(db, { content: 'lunch with Sara tomorrow at 3pm', skipUrlFetch: true });
+  assert.equal(getReminder(db, casualCapture.capture!.id), undefined);
+
+  const commitment = await runDeterministic('!do call mom tomorrow 9am', now, { db, skipUrlFetch: true });
+  assert.ok(commitment.parsedDueAt);
+  assert.equal(tehranHour(commitment.parsedDueAt!), '09');
+  const committed = await ingestCaptureAuto(db, { content: '!do call mom tomorrow 9am', skipUrlFetch: true });
+  assert.equal(committed.kind, 'commitment');
+  assert.equal(committed.tier, 'floor');
+  assert.ok(getReminder(db, committed.capture!.id));
+
+  // `!every` on a plain log is the one exception: recurrence is an explicit obligation.
+  const recurring = await ingestCaptureAuto(db, { content: '!every 6h water the plants', skipUrlFetch: true });
+  assert.equal(recurring.capture?.kind, 'log');
+  assert.equal(getReminder(db, recurring.capture!.id)?.recurrence, 'every:6h');
+  db.close();
+});
+
+test('smartDefaultDueAt clamps to waking hours in the owner timezone', () => {
+  const tz = 'Asia/Tehran';
+  // 23:00 local -> tomorrow 09:00 local
+  assert.equal(smartDefaultDueAt(new Date('2026-01-01T19:30:00Z'), tz), Date.parse('2026-01-02T05:30:00Z'));
+  // 05:00 local -> today 09:00 local
+  assert.equal(smartDefaultDueAt(new Date('2026-01-01T01:30:00Z'), tz), Date.parse('2026-01-01T05:30:00Z'));
+  // 15:00 local -> now + 4h (19:00), still before the 21:00 clamp
+  assert.equal(smartDefaultDueAt(new Date('2026-01-01T11:30:00Z'), tz), Date.parse('2026-01-01T15:30:00Z'));
+  // 18:00 local -> +4h would pass 21:00, so tomorrow 09:00
+  assert.equal(smartDefaultDueAt(new Date('2026-01-01T14:30:00Z'), tz), Date.parse('2026-01-02T05:30:00Z'));
+});
+
+test('SSRF guard blocks private targets and rejects a redirect hop to localhost before following it', async () => {
   await assert.rejects(() => assertSafeUrl('http://127.0.0.1:3000/admin'));
+  await assert.rejects(() => assertSafeUrl('http://192.168.1.10/'));
   await assert.rejects(() => assertSafeUrl('file:///etc/passwd'));
+
   const original = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = (async () => {
@@ -58,209 +118,194 @@ test('SSRF guard blocks a 302 redirect to localhost', async () => {
     return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:3000/admin' } });
   }) as typeof fetch;
   try {
-    assert.equal(await fetchReadable('https://example.com/article'), null);
+    // Literal public IP: no DNS needed, so this stays hermetic in CI.
+    assert.equal(await fetchReadable('https://93.184.216.34/article'), null);
     assert.equal(calls, 1, 'redirect target must be rejected before a second request');
   } finally { globalThis.fetch = original; }
 });
 
-test('rules evaluate in priority order, respect stopOnMatch and expand $1 / domain tags', () => {
+test('hard active commitment cap blocks manual create and Telegram auto-ingest falls back to a log', async () => {
   const db = createDatabase(':memory:');
-  const rules = listRules(db);
-  const first = evaluateRules(rules, { content: 'Look at https://github.com/blinko/os', tags: [], bucket: 'idea', sourceUrl: 'https://github.com/blinko/os' });
-  assert.ok(first.matchedRules.some((match) => match.name === 'URL Reference Router'));
-  assert.ok(first.patch.addTags?.includes('github'));
-  assert.equal(first.patch.bucket, 'reference');
-  const captured = evaluateRules([{
-    ...rules[4]!, id: 'capture-rule', name: 'Capture group', priority: 1,
-    conditions: { regex: '^Replace (\\w+)', regexFlags: 'iu' }, actions: { addTags: ['$1'] },
-  }], { content: 'Replace reservoir with notes', tags: [], bucket: 'idea' });
-  assert.deepEqual(captured.patch.addTags, ['reservoir']);
+  setSetting(db, 'active_commitment_cap', '2');
+  await createCaptureManual(db, { content: 'promise one', kind: 'commitment', tier: 'floor' });
+  await createCaptureManual(db, { content: 'promise two', kind: 'commitment', tier: 'bet' });
+  assert.equal(getCommitments(db).active.length, 2);
 
-  const stop = evaluateRules([
-    { ...rules[0]!, id: 'first', name: 'first', priority: 1, stopOnMatch: true, conditions: { keywords: ['anything'] }, actions: { setBucket: 'reference' } },
-    { ...rules[1]!, id: 'second', name: 'second', priority: 2, conditions: { keywords: ['anything'] }, actions: { setBucket: 'noise' } },
-  ], { content: 'anything', tags: [], bucket: 'idea' });
-  assert.deepEqual(stop.matchedRules.map((match) => match.id), ['first']);
-  assert.equal(stop.patch.bucket, 'reference');
+  await assert.rejects(
+    createCaptureManual(db, { content: 'promise three', kind: 'commitment' }),
+    isServiceError(409),
+  );
+  await assert.rejects(
+    ingestCaptureAuto(db, { content: '!do promise three', skipUrlFetch: true }),
+    isServiceError(409),
+  );
 
-  const db2 = createDatabase(':memory:');
-  db2.prepare("INSERT INTO captures (id, content, created_at, updated_at) VALUES (?,?,?,?)").run('locked', 'Solve the task', 1, 1);
-  const leverage = getField(db2, 'leverage')!;
-  upsertFieldValue(db2, 'locked', leverage.id, { valueText: '0', valueNum: 0, source: 'human', locked: true });
-  syncCaptureFts(db2, 'locked');
-  db2.prepare('INSERT INTO rules (id, name, conditions_json, actions_json, priority, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
-    .run('force-leverage', 'Force leverage', '{"keywords":["Solve"]}', JSON.stringify({ setFields: { leverage: { valueNum: 3, valueText: '3' } } }), 1, 1, 1);
-  assert.equal(previewRuleSweep(db2, undefined, '').affectedCount, 1);
-  executeRuleSweep(db2, undefined, '');
-  assert.equal(getCapture(db2, 'locked')?.fields.leverage?.valueNum, 0, 'human-locked fields must survive a sweep');
-  executeRuleSweep(db2, undefined, '', true);
-  assert.equal(getCapture(db2, 'locked')?.fields.leverage?.valueNum, 3, 'explicit overwrite may replace locked fields');
-  assert.ok((db2.prepare('SELECT hit_count FROM rules WHERE id = ?').get('force-leverage') as { hit_count: number }).hit_count >= 2);
-  db.close(); db2.close();
-});
+  const fallback = await ingestCaptureAuto(db, { content: '!do promise three #later', skipUrlFetch: true, fallbackLogOnCap: true });
+  assert.equal(fallback.capFallback, true);
+  assert.equal(fallback.kind, 'log');
+  assert.equal(fallback.capture?.kind, 'log');
+  assert.equal(fallback.capture?.tier, null);
+  assert.equal(fallback.activeCount, 2);
+  assert.equal(fallback.cap, 2);
+  assert.deepEqual(fallback.capture?.tags, ['later']);
 
-test('seeded OTP rule applies TTL, tags and markTriaged during ingestion', async () => {
-  const db = createDatabase(':memory:');
-  const result = await ingestCaptureAuto(db, { content: 'your OTP is 123456', skipUrlFetch: true });
-  const capture = getCapture(db, result.capture!.id);
-  assert.equal(capture?.bucket, 'noise');
-  assert.ok(capture?.tags.includes('ephemeral'));
-  assert.ok(capture?.expiresAt && capture.expiresAt > Date.now());
-  assert.equal(capture?.expireAction, 'trash');
-  assert.equal(capture?.triaged, true);
-  assert.ok(listCaptures(db, { q: 'has:ttl', status: 'all' }).captures.some((item) => item.id === capture!.id));
+  // Logs are never capped.
+  const plain = await createCaptureManual(db, { content: 'just a note' });
+  assert.equal(plain.kind, 'log');
+  assert.equal(getCommitments(db).active.length, 2);
+
+  // A batch never loses notes either: overflow commitments land as logs.
+  const batch = await ingestBatch(db, '!do batch one\n\n!do batch two');
+  assert.equal(batch.created, 2);
+  assert.equal(batch.captures.every((capture) => capture.kind === 'log'), true);
   db.close();
 });
 
-test('batch ingestion, append/stitch merge, re-extraction and duplicate detection', async () => {
+test('anti-snooze: a floor commitment at the snooze cap can only be done or dropped', async () => {
   const db = createDatabase(':memory:');
-  const batch = await ingestBatch(db, 'first atomic note\n\nsecond atomic note\n\nthird atomic note');
-  assert.equal(batch.created, 3);
-  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM captures').get() as { n: number }).n, 3);
+  const service = initCapturesService(db);
+  setSetting(db, 'floor_max_snoozes', '2');
 
-  const first = await ingestCaptureAuto(db, { content: 'i: Reservoir computing #reservoir', skipUrlFetch: true });
-  const second = await ingestCaptureAuto(db, { content: 'm: Same reservoir idea #reservoir', skipUrlFetch: true });
-  assert.ok(first.capture && second.capture);
-  db.prepare('INSERT INTO capture_edges (source_id, target_id, relation, created_at) VALUES (?,?,?,?)').run(first.capture.id, second.capture.id, 'related', Date.now());
-  const merged = mergeCaptures(db, { survivorId: first.capture.id, absorbIds: [second.capture.id], mergedContent: 'Reservoir computing, unified' });
+  const floor = await createCaptureManual(db, {
+    content: 'file the tax form', kind: 'commitment', tier: 'floor', reminderDueAt: Date.now() - 60_000,
+  });
+  const id = floor.capture!.id;
+  upsertReminder(db, id, { dueAt: Date.now() - 60_000, state: 'notified', snoozeCount: 2 });
+  assert.throws(() => service.reminderAction(id, 'snooze1'), isServiceError(400));
+  assert.throws(() => service.reminderAction(id, 'tomorrow'), isServiceError(400));
+  assert.equal(getReminder(db, id)?.snoozeCount, 2, 'a rejected snooze must not mutate state');
+
+  const done = service.reminderAction(id, 'done');
+  assert.equal(done?.status, 'done');
+  assert.equal(getReminder(db, id)?.state, 'done');
+
+  const second = await createCaptureManual(db, {
+    content: 'renew the passport', kind: 'commitment', tier: 'floor', reminderDueAt: Date.now() - 60_000,
+  });
+  upsertReminder(db, second.capture!.id, { dueAt: Date.now() - 60_000, state: 'notified', snoozeCount: 2 });
+  const dropped = service.reminderAction(second.capture!.id, 'drop');
+  assert.equal(dropped?.status, 'dropped');
+  assert.equal(getReminder(db, second.capture!.id)?.state, 'killed');
+
+  // Bets are not anti-snooze constrained.
+  const bet = await createCaptureManual(db, {
+    content: 'optional course', kind: 'commitment', tier: 'bet', reminderDueAt: Date.now() - 60_000,
+  });
+  upsertReminder(db, bet.capture!.id, { dueAt: Date.now() - 60_000, state: 'notified', snoozeCount: 5 });
+  const snoozed = service.reminderAction(bet.capture!.id, 'snooze4');
+  assert.equal(snoozed?.reminder?.snoozeCount, 6);
+  assert.equal(snoozed?.status, 'active');
+  db.close();
+});
+
+test('extractor templates render system and item placeholders, including live active commitments', async () => {
+  const db = createDatabase(':memory:');
+  const promise = await createCaptureManual(db, {
+    content: 'finish the migration', kind: 'commitment', tier: 'floor', tags: ['infra'], reminderDueAt: Date.now() + 3_600_000,
+  });
+  const note = await createCaptureManual(db, { content: 'a plain research note', tags: ['infra'] });
+
+  upsertTemplate(db, {
+    id: 'tpl-test', name: 'Test', slug: 'test', isDefault: false,
+    preamble: 'date={{date}} count={{count}} query={{query}} active={{active_commitments}} tags={{top_tags}}',
+    itemTemplate: '[{{id}}|{{kind}}/{{tier}}|{{status}}|{{tags}}] {{content}} due={{dueAtIso}}',
+    footer: 'end {{count}}',
+  });
+
+  const compiled = compileExtraction(db, { templateId: 'tpl-test', captureIds: [promise.capture!.id, note.capture!.id], q: 'infra' });
+  assert.equal(compiled.captureCount, 2);
+  assert.match(compiled.text, /^date=\d{4}-\d{2}-\d{2} count=2 query=infra/);
+  assert.match(compiled.text, /1\/5 active/);
+  assert.match(compiled.text, /#infra/);
+  assert.ok(compiled.text.includes(`[${promise.capture!.id}|commitment/floor|active|#infra]`));
+  assert.equal(compiled.estimatedTokens, Math.ceil(compiled.text.length / 4));
+
+  const defaultPack = compileExtraction(db, { captureIds: [promise.capture!.id] });
+  assert.equal(defaultPack.template.slug, 'patch');
+  assert.match(defaultPack.text, /active-commitment cap is enforced/);
+  db.close();
+});
+
+test('patch round trip: simultaneous close + open passes, net overflow rolls back with 409', async () => {
+  const db = createDatabase(':memory:');
+  setSetting(db, 'active_commitment_cap', '3');
+  const a = await createCaptureManual(db, { content: 'promise A', kind: 'commitment', tier: 'floor' });
+  const b = await createCaptureManual(db, { content: 'promise B', kind: 'commitment', tier: 'floor' });
+  const c = await createCaptureManual(db, { content: 'promise C', kind: 'commitment', tier: 'bet' });
+  assert.equal(getCommitments(db).active.length, 3);
+
+  const balanced = JSON.stringify({
+    updates: [{ id: a.capture!.id, status: 'done' }],
+    newCaptures: [{ content: 'promise D', kind: 'commitment', tier: 'bet', tags: ['new'] }],
+  });
+  const preview = previewPatch(db, balanced);
+  assert.deepEqual(preview.errors, []);
+  assert.equal(preview.activeCommitments, 3);
+  assert.equal(preview.projectedActive, 3);
+  assert.equal(preview.warnings.length, 0);
+  assert.equal(preview.diffs[0]?.after.status, 'done');
+
+  const applied = applyPatch(db, parsePatch(balanced).patch);
+  assert.equal(applied.created, 1);
+  assert.equal(applied.affected, 1);
+  assert.equal(applied.activeCommitments, 3);
+  assert.equal(getCapture(db, a.capture!.id)?.status, 'done');
+  assert.equal(getCommitments(db).active.length, 3);
+
+  const overflow = JSON.stringify({ newCaptures: [{ content: 'promise E', kind: 'commitment' }] });
+  const overflowPreview = previewPatch(db, overflow);
+  assert.equal(overflowPreview.projectedActive, 4);
+  assert.ok(overflowPreview.warnings.some((warning) => warning.includes('cap 3')));
+  assert.throws(() => applyPatch(db, parsePatch(overflow).patch), isServiceError(409));
+  assert.equal(getCommitments(db).active.length, 3, 'a failed patch must roll back completely');
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM captures WHERE content = 'promise E'").get() as { n: number }).n, 0);
+
+  // Strict schema: v2 fields are rejected, not silently ignored.
+  const legacy = parsePatch(JSON.stringify({ updates: [{ id: b.capture!.id, bucket: 'idea' }] }));
+  assert.ok(legacy.errors.length > 0);
+  assert.equal(legacy.patch.updates.length, 0);
+
+  const unknown = previewPatch(db, JSON.stringify({ updates: [{ id: 'missing-id', status: 'done' }] }));
+  assert.equal(unknown.diffs.length, 0);
+  assert.ok(unknown.warnings.some((warning) => warning.includes('missing-id')));
+  db.close();
+});
+
+test('merge, re-extract, trash retention and restore keep FTS in sync', async () => {
+  const db = createDatabase(':memory:');
+  const service = initCapturesService(db);
+  const first = await ingestCaptureAuto(db, { content: 'reservoir computing #reservoir', skipUrlFetch: true });
+  const second = await ingestCaptureAuto(db, { content: 'reservoir implementation detail #reservoir', skipUrlFetch: true });
+  const merged = mergeCaptures(db, {
+    survivorId: first.capture!.id, absorbIds: [second.capture!.id], mergedContent: 'Reservoir computing, unified',
+  });
   assert.equal(merged?.content, 'Reservoir computing, unified');
-  assert.ok(merged?.tags.includes('reservoir'));
-  assert.equal((db.prepare('SELECT deleted_at FROM captures WHERE id = ?').get(second.capture.id) as { deleted_at: number }).deleted_at > 0, true);
-  const edges = getCaptureDetail(db, first.capture.id)?.edges ?? [];
-  assert.equal(edges.length, 0, 'self-loops from the merge must be removed');
+  assert.deepEqual(merged?.tags, ['reservoir']);
+  assert.equal(getCapture(db, second.capture!.id)?.deletedAt !== null, true);
+  assert.deepEqual(listCaptures(db, { q: 'implementation' }).captures, [], 'absorbed rows leave the index');
 
-  const edited = await reextractEdited(db, first.capture.id, 'i: Updated reservoir #updated tomorrow 9am');
-  assert.equal(edited?.content, 'Updated reservoir #updated tomorrow 9am');
+  assert.ok(service.remove(first.capture!.id));
+  assert.deepEqual(listCaptures(db, { q: 'unified' }).captures, []);
+  assert.ok(service.restore(first.capture!.id));
+  assert.deepEqual(listCaptures(db, { q: 'unified' }).captures.map((capture) => capture.id), [first.capture!.id]);
+
+  db.prepare('UPDATE captures SET deleted_at = ? WHERE id = ?').run(Date.now() - 40 * 86_400_000, first.capture!.id);
+  assert.equal(runTrashPurge(db), 1);
+  assert.equal(getCapture(db, first.capture!.id), undefined);
+
+  const editable = await ingestCaptureAuto(db, { content: 'reservoir notes #reservoir', skipUrlFetch: true });
+  const edited = await reextractEdited(db, editable.capture!.id, '!do updated reservoir #updated tomorrow 9am');
+  assert.equal(edited?.kind, 'commitment');
+  assert.equal(edited?.tier, 'floor');
   assert.ok(edited?.tags.includes('updated'));
   assert.ok(edited?.reminder?.dueAt);
 
-  const dup = findDuplicates(db, 'Updated reservoir #updated tomorrow 9am');
-  assert.ok(dup.length > 0 && dup[0]!.capture.id === first.capture.id);
-  const related = findRelatedCaptures(db, first.capture.id);
-  assert.ok(Array.isArray(related));
-  db.close();
-});
+  // Editing without a prefix keeps the existing kind.
+  const plainEdit = await reextractEdited(db, editable.capture!.id, 'just a note now');
+  assert.equal(plainEdit?.kind, 'commitment');
 
-test('TTL expiration, soft trash restore and retention purge', async () => {
-  const db = createDatabase(':memory:');
-  const service = initCapturesService(db);
-  const now = Date.now();
-  const expiring = await createCaptureManual(db, {
-    content: 'expiring OTP', bucket: 'noise', status: 'active', isPinned: false, expiresAt: now - 1000,
-    expireAction: 'trash', reminderDueAt: null, fields: {}, links: [],
-  });
-  const archiving = await createCaptureManual(db, {
-    content: 'expiring scratch', bucket: 'idea', status: 'active', isPinned: false, expiresAt: now - 1000,
-    expireAction: 'archive', reminderDueAt: null, fields: {}, links: [],
-  });
-  assert.equal(ttlSweep(db), 2);
-  assert.ok(getCapture(db, expiring.capture!.id)?.deletedAt);
-  assert.equal(getCapture(db, archiving.capture!.id)?.status, 'archived');
-  assert.equal(service.restore(expiring.capture!.id), true);
-  assert.equal(getCapture(db, expiring.capture!.id)?.deletedAt, null);
-  assert.equal(service.remove(expiring.capture!.id), true);
-  assert.equal(service.restore(expiring.capture!.id), true);
-  db.prepare('UPDATE captures SET deleted_at = ? WHERE id = ?').run(now - 40 * 86_400_000, expiring.capture!.id);
-  assert.ok(runTrashPurge(db) >= 1);
-  assert.equal(getCapture(db, expiring.capture!.id), undefined);
-  db.close();
-});
-
-test('reminder actions reset notified state, count snoozes and schedule recurrence', () => {
-  const db = createDatabase(':memory:');
-  const service = initCapturesService(db);
-  const created = db.prepare('INSERT INTO captures (id, content, created_at, updated_at) VALUES (?,?,?,?)').run('rem1', 'reminder note', 1, 1);
-  assert.ok(created.changes);
-  upsertReminder(db, 'rem1', { dueAt: Date.now() - 1000, state: 'notified', snoozeCount: 1 });
-  service.reminderAction('rem1', 'snooze4');
-  assert.equal(getReminder(db, 'rem1')?.state, 'pending');
-  assert.equal(getReminder(db, 'rem1')?.snoozeCount, 2);
-  assert.ok(getReminder(db, 'rem1')!.dueAt > Date.now());
-  service.reminderAction('rem1', 'tomorrow');
-  assert.equal(getReminder(db, 'rem1')?.snoozeCount, 3);
-  upsertReminder(db, 'rem1', { dueAt: Date.now(), state: 'notified', recurrence: 'daily@08:00' });
-  service.reminderAction('rem1', 'done');
-  const next = getReminder(db, 'rem1');
-  assert.equal(next?.state, 'pending');
-  assert.equal(next?.snoozeCount, 0);
-  assert.ok(next!.dueAt > Date.now());
-  assert.equal(getCapture(db, 'rem1')?.status, 'active');
-  db.close();
-});
-
-
-test('extractor compilation and patch importer round trip', async () => {
-  const db = createDatabase(':memory:');
-  const a = await createCaptureManual(db, {
-    content: 'the **mechanism** of reservoir computing', bucket: 'idea', status: 'active', isPinned: false,
-    tags: ['reservoir'], reminderDueAt: null, fields: { leverage: { valueNum: 3 } }, links: [],
-  });
-  const b = await createCaptureManual(db, {
-    content: 'linked implementation detail', bucket: 'memory', status: 'active', isPinned: false,
-    tags: ['reservoir'], reminderDueAt: null, fields: {}, links: [{ targetId: a.capture!.id, relation: 'refines' }],
-  });
-  const compiled = compileExtraction(db, { captureIds: [b.capture!.id], includeNeighbors: true });
-  assert.equal(compiled.captureCount, 1);
-  assert.equal(compiled.neighborCount, 1);
-  assert.ok(compiled.text.includes(b.capture!.id));
-  assert.ok(compiled.text.includes('[LINKED CONTEXT]'));
-  assert.equal(compiled.estimatedTokens, Math.ceil(compiled.text.length / 4));
-
-  const raw = '```json\n' + JSON.stringify({
-    updates: [{ id: a.capture!.id, bucket: 'reference', addTags: ['verified'], fields: { actionable: true }, triaged: true }],
-    merges: [], newCaptures: [],
-  }) + '\n```';
-  const preview = previewPatch(db, raw);
-  assert.equal(preview.errors.length, 0);
-  assert.equal(preview.diffs.length, 1);
-  assert.equal(preview.diffs[0]?.after.bucket, 'reference');
-  const parsed = parsePatch(raw);
-  const result = applyPatch(db, parsed.patch);
-  assert.equal(result.affected, 1);
-  const updated = getCapture(db, a.capture!.id);
-  assert.equal(updated?.bucket, 'reference');
-  assert.ok(updated?.tags.includes('verified'));
-  assert.equal(updated?.fields.actionable?.source, 'patch');
-  assert.equal(updated?.triaged, true);
-  assert.equal((getSetting(db, 'inline_syntax_enabled', '')) === 'true', true);
-  setSetting(db, 'inline_syntax_enabled', 'false');
-  assert.equal(getSetting(db, 'inline_syntax_enabled', ''), 'false');
-  db.close();
-});
-
-test('manual bypass skips rules, and hit counts follow the single stopOnMatch evaluation', async () => {
-  const db = createDatabase(':memory:');
-  db.prepare(`INSERT INTO rules (id, name, conditions_json, actions_json, priority, stop_on_match, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run('first', 'First', JSON.stringify({ keywords: ['bypass'] }), JSON.stringify({ addTags: ['first-tag'] }), 1, 1, 1, 1);
-  db.prepare(`INSERT INTO rules (id, name, conditions_json, actions_json, priority, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`).run('second', 'Second', JSON.stringify({ keywords: ['bypass'] }), JSON.stringify({ addTags: ['second-tag'] }), 2, 1, 1);
-
-  const bypassed = await ingestCaptureAuto(db, { content: '!raw bypass this', skipUrlFetch: true });
-  assert.equal(bypassed.capture?.tags.includes('first-tag'), false);
-  assert.equal((db.prepare('SELECT hit_count FROM rules').all() as Array<{ hit_count: number }>).every((row) => row.hit_count === 0), true);
-
-  const normal = await ingestCaptureAuto(db, { content: 'bypass this', skipUrlFetch: true });
-  assert.ok(normal.capture?.tags.includes('first-tag'));
-  assert.equal(normal.capture?.tags.includes('second-tag'), false, 'stopOnMatch must stop the second rule');
-  const hits = Object.fromEntries((db.prepare('SELECT id, hit_count FROM rules').all() as Array<{ id: string; hit_count: number }>).map((row) => [row.id, row.hit_count]));
-  assert.equal(hits.first, 1);
-  assert.equal(hits.second, 0);
-  db.close();
-});
-
-test('restoring a soft-deleted capture restores its FTS row', async () => {
-  const db = createDatabase(':memory:');
-  const service = initCapturesService(db);
-  const created = await createCaptureManual(db, {
-    content: 'searchable after restore', bucket: 'idea', status: 'active', isPinned: false, tags: [],
-    reminderDueAt: null, fields: {}, links: [],
-  });
-  const id = created.capture!.id;
-  assert.ok(service.remove(id));
-  db.prepare('DELETE FROM captures_fts WHERE capture_id = ?').run(id); // as mergeCaptures does
-  assert.equal(db.prepare('SELECT 1 FROM captures_fts WHERE capture_id = ?').get(id), undefined);
-  assert.ok(service.restore(id));
-  assert.ok(db.prepare('SELECT 1 FROM captures_fts WHERE capture_id = ?').get(id));
-  assert.ok(listCaptures(db, { q: 'searchable' }).captures.some((capture) => capture.id === id));
+  const trashed = listCaptures(db, { q: 'is:trash', status: 'all' });
+  assert.ok(trashed.total >= 1);
+  assert.ok(emptyTrash(db) >= 1);
   db.close();
 });

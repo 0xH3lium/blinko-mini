@@ -1,9 +1,22 @@
 import { useState } from 'react';
-import { Check, FileInput, LoaderCircle, X } from 'lucide-react';
+import { AlertTriangle, Check, FileInput, LoaderCircle, X } from 'lucide-react';
 import { applyPatch, previewPatch } from '../api/client';
 import type { PatchPreview } from '../types/capture';
 import { cn } from '../lib/utils';
 import type { Notify } from '../types/ui';
+
+function summarize(state: Record<string, unknown>): string {
+  const parts = [
+    state.kind ? `${state.kind}${state.tier ? `/${state.tier}` : ''}` : null,
+    state.status ? String(state.status) : null,
+    state.isPinned ? '📌' : null,
+    Array.isArray(state.tags) && state.tags.length ? (state.tags as string[]).map((tag) => `#${tag}`).join(' ') : null,
+    state.dueAt ? `due ${new Date(Number(state.dueAt)).toLocaleString()}` : null,
+    state.recurrence ? `↻ ${state.recurrence}` : null,
+    typeof state.content === 'string' ? `“${state.content.slice(0, 80)}”` : null,
+  ].filter(Boolean);
+  return parts.join(' · ') || '—';
+}
 
 export function PatchImportModal({
   open, onClose, notify, onApplied,
@@ -19,37 +32,48 @@ export function PatchImportModal({
   const selected = preview
     ? [...preview.diffs.map((diff) => diff.id), ...preview.newItems.map((item) => item.key)].filter((key) => !deselected.has(key))
     : [];
+  const overCap = preview ? preview.projectedActive > preview.cap : false;
+
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="flex max-h-[92vh] w-full max-w-[920px] animate-rise flex-col rounded-lg border border-[var(--border-strong)] bg-[var(--surface)]">
-        <div className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3">
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="flex max-h-[92dvh] w-full max-w-[920px] animate-rise flex-col rounded-t-xl border border-[var(--border-strong)] bg-[var(--surface)] sm:rounded-lg">
+        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-4 py-3">
           <FileInput size={14} className="text-[var(--emerald)]" />
-          <h2 className="text-[12px] font-semibold text-[var(--text)]">Paste AI JSON Patch</h2>
-          <span className="mono text-[9.5px] text-[var(--muted)]">```json fences supported · atomic apply</span>
+          <h2 className="text-[12px] font-semibold text-[var(--text)]">Paste AI patch</h2>
+          <span className="mono hidden text-[9.5px] text-[var(--muted)] sm:inline">```json fences · atomic apply · cap-checked</span>
           <button type="button" onClick={onClose} className="ml-auto text-[var(--muted)] hover:text-[var(--text)]"><X size={15} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <textarea value={raw} onChange={(event) => setRaw(event.target.value)} dir="auto" rows={10} spellCheck={false}
-            placeholder={'```json\n{"updates":[{"id":"...","bucket":"idea","addTags":["verified"]}]}\n```'}
+          <textarea value={raw} onChange={(event) => setRaw(event.target.value)} dir="auto" rows={9} spellCheck={false}
+            placeholder={'```json\n{"updates":[{"id":"...","kind":"commitment","tier":"bet","status":"active","addTags":["verified"]}],"newCaptures":[{"content":"atomic note","kind":"log","tags":[]}]}\n```'}
             className="mono w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-3 text-[10.5px] outline-none focus:border-[var(--emerald)]" />
-          <div className="mt-2 flex items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" disabled={!raw.trim() || busy} onClick={() => {
               setBusy(true);
               previewPatch(raw).then((result) => { setPreview(result); setDeselected(new Set()); })
                 .catch((error: unknown) => notify(error instanceof Error ? error.message : 'Preview failed', 'error'))
                 .finally(() => setBusy(false));
             }} className="flex items-center gap-1 rounded border border-[var(--emerald)] px-2.5 py-1.5 text-[10px] text-[var(--emerald)] disabled:opacity-40">
-              {busy ? <LoaderCircle size={11} className="animate-spin" /> : <Check size={11} />} Preview Diff
+              {busy ? <LoaderCircle size={11} className="animate-spin" /> : <Check size={11} />} Preview diff
             </button>
-            {preview ? <span className="mono text-[10px] text-[var(--muted)]">{preview.diffs.length} changes · {preview.updateCount} updates · {preview.mergeCount} merges · {preview.newCount} new</span> : null}
+            {preview ? (
+              <span className={cn('mono text-[10px]', overCap ? 'text-[var(--rose)]' : 'text-[var(--muted)]')}>
+                {preview.updateCount} updates · {preview.mergeCount} merges · {preview.newCount} new · active {preview.activeCommitments} → {preview.projectedActive}/{preview.cap}
+              </span>
+            ) : null}
           </div>
           {preview ? (
             <div className="mt-3 overflow-hidden rounded border border-[var(--border)]">
-              {preview.errors.map((error, index) => <p key={index} className="mono bg-[var(--rose-soft)] px-2 py-1 text-[10px] text-[var(--rose)]">{error}</p>)}
-              {preview.warnings.map((warning, index) => <p key={index} className="mono bg-[var(--amber-soft)] px-2 py-1 text-[10px] text-[var(--amber)]">{warning}</p>)}
-              <table className="war-table w-full border-collapse text-left">
+              {preview.errors.map((error, index) => <p key={`e${index}`} className="mono bg-[var(--rose-soft)] px-2 py-1 text-[10px] text-[var(--rose)]">{error}</p>)}
+              {preview.warnings.map((warning, index) => <p key={`w${index}`} className="mono bg-[var(--amber-soft)] px-2 py-1 text-[10px] text-[var(--amber)]">{warning}</p>)}
+              {overCap ? (
+                <p className="mono flex items-center gap-1 bg-[var(--rose-soft)] px-2 py-1 text-[10px] text-[var(--rose)]">
+                  <AlertTriangle size={10} /> Applying this patch would exceed the cap — the server will reject it with 409.
+                </p>
+              ) : null}
+              <table className="w-full border-collapse text-left">
                 <thead className="bg-[var(--surface-2)] text-[9px] uppercase tracking-wider text-[var(--muted)]">
-                  <tr><th className="w-10 px-2 py-1.5">Apply</th><th className="w-24 py-1.5">ID</th><th className="py-1.5">Before</th><th className="py-1.5">After</th></tr>
+                  <tr><th className="w-10 px-2 py-1.5">Apply</th><th className="w-20 py-1.5">ID</th><th className="py-1.5">Before</th><th className="py-1.5">After</th></tr>
                 </thead>
                 <tbody>
                   {preview.newItems.map((item) => (
@@ -62,8 +86,8 @@ export function PatchImportModal({
                         })} className="accent-[var(--emerald)]" />
                       </td>
                       <td className="mono py-1.5 text-[9.5px] text-[var(--cyan)]">{item.key}</td>
-                      <td className="mono py-1.5 text-[9px] text-[var(--muted)]">new capture</td>
-                      <td className="mono py-1.5 text-[9px] text-[var(--hint)]" dir="auto">{item.bucket} · {item.content.slice(0, 160)}</td>
+                      <td className="mono py-1.5 text-[9px] text-[var(--muted)]">new</td>
+                      <td className="mono py-1.5 text-[9px] text-[var(--hint)]" dir="auto">{item.kind}{item.tier ? `/${item.tier}` : ''} · {item.content.slice(0, 160)}</td>
                     </tr>
                   ))}
                   {preview.diffs.map((diff) => (
@@ -75,9 +99,9 @@ export function PatchImportModal({
                           return next;
                         })} className="accent-[var(--emerald)]" />
                       </td>
-                      <td className="mono py-1.5 text-[9.5px] text-[var(--emerald)]">{diff.id.slice(0, 12)}</td>
-                      <td className="mono py-1.5 text-[9px] text-[var(--muted)]" dir="auto">{JSON.stringify(diff.before)}</td>
-                      <td className="mono py-1.5 text-[9px] text-[var(--hint)]" dir="auto">{JSON.stringify(diff.after)}</td>
+                      <td className="mono py-1.5 text-[9.5px] text-[var(--emerald)]">{diff.id.slice(0, 10)}</td>
+                      <td className="mono py-1.5 text-[9px] text-[var(--muted)]" dir="auto">{summarize(diff.before)}</td>
+                      <td className="mono py-1.5 text-[9px] text-[var(--hint)]" dir="auto">{summarize(diff.after)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -90,12 +114,14 @@ export function PatchImportModal({
           <button type="button" disabled={!preview || selected.length === 0 || busy} onClick={() => {
             setBusy(true);
             applyPatch(raw, selected).then((result) => {
-              notify(`Applied ${result.affected} updates · ${result.merges} merges · ${result.created} new`, 'success');
+              notify(`Applied ${result.affected} updates · ${result.merges} merges · ${result.created} new · ${result.activeCommitments}/${result.cap} active`, 'success');
               setPreview(null); setRaw('');
               void onApplied();
-            }).catch((error: unknown) => notify(error instanceof Error ? error.message : 'Apply failed', 'error')).finally(() => setBusy(false));
-          }} className={cn('flex items-center gap-1 rounded bg-[var(--emerald)] px-2.5 py-1.5 text-[10px] font-semibold text-[#05130d] disabled:opacity-40')}>
-            Apply Selected Patches
+            }).catch((error: unknown) => {
+              notify(error instanceof Error ? error.message : 'Apply failed', 'error');
+            }).finally(() => setBusy(false));
+          }} className="rounded bg-[var(--emerald)] px-2.5 py-1.5 text-[10px] font-semibold text-[#05130d] disabled:opacity-40">
+            Apply selected
           </button>
         </div>
       </div>
