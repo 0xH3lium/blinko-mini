@@ -7,6 +7,7 @@ import type Database from 'better-sqlite3';
 import type { CaptureKind, CaptureTier } from '../db/queries.js';
 import { getSetting } from '../db/queries.js';
 import { config } from '../config.js';
+import { parseRecurrence } from './recurrence.js';
 
 const HASHTAG_PATTERN = /(?:^|\s)#([\p{L}\p{N}_-]{1,50})/gu;
 const URL_PATTERN = /https?:\/\/[^\s<>"']+/iu;
@@ -139,33 +140,29 @@ export function smartDefaultDueAt(now = new Date(), timeZone = TZ()): number {
   return plusFour > latest ? tomorrowAt(9, 0, now, timeZone) : plusFour;
 }
 
+/**
+ * Next occurrence strictly after `from`.
+ * The weekly branch walks today first, so "create on Tuesday at 10:00 with weekly:tue@20:00"
+ * lands tonight, not next week.
+ */
 export function nextDueAt(recurrence: string, from = Date.now(), timeZone = TZ()): number | null {
-  const daily = /^daily@(\d{1,2}):(\d{2})$/i.exec(recurrence);
-  if (daily) {
-    const hour = Number(daily[1]);
-    const minute = Number(daily[2]);
-    const p = zonedParts(new Date(from), timeZone);
-    const local = Date.UTC(p.year, p.month - 1, p.day, hour, minute);
-    const due = localToUtc(local, timeZone);
+  const spec = parseRecurrence(recurrence);
+  if (!spec) return null;
+  if (spec.kind === 'every') return from + spec.everyMs;
+
+  const { hour, minute } = spec;
+  const p = zonedParts(new Date(from), timeZone);
+  if (spec.kind === 'daily') {
+    const due = localToUtc(Date.UTC(p.year, p.month - 1, p.day, hour, minute), timeZone);
     return due > from ? due : tomorrowAt(hour, minute, new Date(from), timeZone);
   }
-  const weekly = /^weekly:([a-z,-]+)@(\d{1,2}):(\d{2})$/i.exec(recurrence);
-  if (weekly) {
-    const days = new Map([['sun', 0], ['mon', 1], ['tue', 2], ['wed', 3], ['thu', 4], ['fri', 5], ['sat', 6]]);
-    const wanted = weekly[1]!.toLowerCase().split(',').map((day) => days.get(day.trim().slice(0, 3))).filter((value): value is number => value !== undefined);
-    const hour = Number(weekly[2]);
-    const minute = Number(weekly[3]);
-    for (let offset = 0; offset <= 7; offset += 1) {
-      const base = new Date(tomorrowAt(hour, minute, new Date(from + offset * 86_400_000), timeZone));
-      const parts = zonedParts(base, timeZone);
-      if (wanted.includes(parts.weekday)) return base.getTime();
-    }
-    return null;
-  }
-  const every = /^every:(\d+)([mhd])$/i.exec(recurrence);
-  if (every) {
-    const unit = { m: 60_000, h: 3_600_000, d: 86_400_000 }[every[2]!.toLowerCase() as 'm' | 'h' | 'd']!;
-    return from + Number(every[1]) * unit;
+
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const local = Date.UTC(p.year, p.month - 1, p.day + offset, hour, minute);
+    const due = localToUtc(local, timeZone);
+    if (due <= from) continue;
+    const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day + offset)).getUTCDay();
+    if (spec.weekdays.includes(weekday)) return due;
   }
   return null;
 }

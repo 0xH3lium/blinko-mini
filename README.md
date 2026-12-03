@@ -55,6 +55,12 @@ Only four things are special:
 
 A commitment without an explicit date gets a smart default in the owner timezone: before 07:00 → today 09:00; after 19:00 → tomorrow 09:00; otherwise now + 4h, clamped to 21:00.
 
+### Recurrence
+
+Stored as one canonical string: `daily@08:00`, `weekly:tue@20:00`, `weekly:mon,thu@09:00`, `every:6h`. The panel exposes a structured control (Never / Daily / Weekly / Every) instead of a free-text field, and input is forgiving on the way in — `weekly:tue@08:00pm`, `weekly tuesday 8pm`, `daily 9` and `every 30 m` all normalize to canonical form. Anything unparseable is rejected with a `400` rather than stored, and legacy rows are canonicalised on startup.
+
+Completing a recurring reminder advances one full cycle **anchored on the scheduled occurrence**, so checking off tonight's weekly task at 19:00 moves it a week out instead of re-firing at 20:00 (or tomorrow morning).
+
 ## Query DSL
 
 `k:`/`kind:`, `t:`/`tier:`, `status:` (all negatable with `-`), `#tag`, `-#tag`, `is:pinned`, `is:trash`, `has:url`, `has:due`, `due:overdue|today|week`, `age>14d` / `age<7d`, plus bare words (FTS5 `bm25` with `<mark>` snippets). Sorts: `recent` (default), `relevance`, `updated`, `due`.
@@ -102,7 +108,7 @@ Send text → saved as a **log** silently (👍 or 📌 reaction, no reply). `!d
 
 ## Panel
 
-- **Log** — search/DSL, status filters, sort, bulk actions, soft trash + restore, one-tap extract.
+- **Log** — search/DSL, status filters, sort, bulk actions, soft trash + restore, one-tap extract. One column on phones, two from `lg`, three from `2xl`.
 - **Commitments** — cap meter, floor/bet grids, anti-snooze-aware actions, Add disabled at cap.
 - **Settings** — AI Extractors (placeholder chips + live preview) and System & Backup (constraints, telemetry, maintenance, export/import).
 - `⌘K` search · `⌘M` capture · `⌘E` extract · `Alt+1/2/3` views. Slide-over inspector edits kind/tier/status/tags/reminder/URL.

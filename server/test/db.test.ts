@@ -249,3 +249,26 @@ test('reminders keep recurrence, settings are writable and commitments report ca
   assert.equal(commitments.floorMaxSnoozes, 1);
   db.close();
 });
+
+test('legacy recurrence strings are canonicalised on the next startup', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'blinko-rec-'));
+  const path = join(dir, 'app.db');
+  try {
+    const first = createDatabase(path);
+    insertCapture(first, 'rec1', 'reserve food', Date.now(), 'commitment');
+    upsertReminder(first, 'rec1', { dueAt: Date.now() + 60_000, recurrence: 'weekly:tue@08:00pm' });
+    insertCapture(first, 'rec2', 'unparseable', Date.now(), 'commitment');
+    upsertReminder(first, 'rec2', { dueAt: Date.now() + 60_000, recurrence: 'whenever I feel like it' });
+    insertCapture(first, 'rec3', 'already canonical', Date.now(), 'commitment');
+    upsertReminder(first, 'rec3', { dueAt: Date.now() + 60_000, recurrence: 'every:6h' });
+    first.close();
+
+    const second = createDatabase(path);
+    assert.equal(getReminder(second, 'rec1')?.recurrence, 'weekly:tue@20:00');
+    assert.equal(getReminder(second, 'rec2')?.recurrence, null, 'garbage becomes a one-shot, not a daily nag');
+    assert.equal(getReminder(second, 'rec3')?.recurrence, 'every:6h');
+    second.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

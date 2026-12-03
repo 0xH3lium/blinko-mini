@@ -190,6 +190,32 @@ test('reminder actions enforce anti-snooze on floor commitments; settings and SS
 
   const badSetting = await json('/api/settings', cookie, { method: 'PATCH', body: { digest_time: { bad: true } } });
   assert.equal(badSetting.status, 400);
+
+  // `weekly:tue@08:00pm` used to be stored verbatim and then nag daily. It must be normalised,
+  // and genuinely broken strings must be rejected instead of silently never firing.
+  const forgiving = await json('/api/captures', cookie, {
+    method: 'POST', body: {
+      mode: 'manual', content: 'reserve food', kind: 'commitment', tier: 'bet',
+      reminderDueAt: Date.now() + 60_000, recurrence: 'weekly:tue@08:00pm',
+    },
+  });
+  assert.equal(forgiving.body.capture.reminder.recurrence, 'weekly:tue@20:00');
+  const rejected = await json('/api/captures', cookie, {
+    method: 'POST', body: {
+      mode: 'manual', content: 'broken', kind: 'commitment', recurrence: 'weekly:tue@25:00',
+    },
+  });
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.body.error, /Unrecognised recurrence/);
+  const patchedRecurrence = await json(`/api/captures/${forgiving.body.capture.id}`, cookie, {
+    method: 'PATCH', body: { reminder: { dueAt: Date.now() + 60_000, recurrence: 'daily 9' } },
+  });
+  assert.equal(patchedRecurrence.body.reminder.recurrence, 'daily@09:00');
+  const badPatch = await json(`/api/captures/${forgiving.body.capture.id}`, cookie, {
+    method: 'PATCH', body: { reminder: { dueAt: Date.now() + 60_000, recurrence: 'sometimes' } },
+  });
+  assert.equal(badPatch.status, 400);
+
   const settings = await json('/api/settings', cookie, { method: 'PATCH', body: { digest_time: '08:30', active_commitment_cap: 5 } });
   assert.equal(settings.body.settings.digest_time, '08:30');
 

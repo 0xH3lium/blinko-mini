@@ -3,6 +3,7 @@ import { Check, Layers, LoaderCircle, Plus, Target, X } from 'lucide-react';
 import { createAutoCapture, createBatch, createManualCapture } from '../api/client';
 import type { CaptureTier, PipelineResult } from '../types/capture';
 import { cn, normalizeTag } from '../lib/utils';
+import { RecurrenceField } from './RecurrenceField';
 import type { Notify } from '../types/ui';
 
 type Mode = 'quick' | 'commitment' | 'batch';
@@ -160,9 +161,9 @@ export function CaptureModal({
               </div>
               <div>
                 <Label>Recurrence</Label>
-                <input value={recurrence} onChange={(event) => setRecurrence(event.target.value)} dir="auto"
-                  placeholder="daily@08:00 · weekly:mon,thu@09:00 · every:6h"
-                  className="mono mt-1 w-full rounded border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 text-[10.5px] outline-none" />
+                <div className="mt-1">
+                  <RecurrenceField value={recurrence || null} onChange={(next) => setRecurrence(next ?? '')} />
+                </div>
               </div>
               <div>
                 <Label>Tags</Label>

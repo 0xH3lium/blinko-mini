@@ -3,7 +3,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { config } from '../config.js';
-import { rebuildFts } from './queries.js';
+import { nextDueAt } from '../engine/deterministic.js';
+import { normalizeRecurrence } from '../engine/recurrence.js';
+import { getSetting, rebuildFts } from './queries.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const schemaPath = resolve(here, 'schema.sql');
@@ -222,6 +224,30 @@ function seed(db: Database.Database): void {
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(key, value, now);
 }
 
+/**
+ * Recurrence strings used to be free text. Rewrite whatever we can understand into the
+ * canonical grammar so old rows (`weekly:tue@08:00pm`) stop mis-firing, and clear the ones
+ * we cannot parse so they behave as one-shot reminders instead of nagging daily.
+ */
+function normalizeStoredRecurrences(db: Database.Database): number {
+  const rows = db.prepare('SELECT capture_id, due_at, recurrence FROM reminders WHERE recurrence IS NOT NULL').all() as Array<{ capture_id: string; due_at: number; recurrence: string }>;
+  if (rows.length === 0) return 0;
+  const timeZone = getSetting(db, 'owner_timezone', config.OWNER_TIMEZONE);
+  const update = db.prepare('UPDATE reminders SET recurrence = ?, due_at = ? WHERE capture_id = ?');
+  const now = Date.now();
+  let changed = 0;
+  for (const row of rows) {
+    const canonical = normalizeRecurrence(row.recurrence);
+    if (canonical === row.recurrence) continue;
+    // Realign the due date too: the old string produced wrong due dates (daily instead of weekly),
+    // so keeping them would mean one more misplaced nag before the fix takes effect.
+    const dueAt = canonical ? nextDueAt(canonical, Math.max(now, row.due_at), timeZone) ?? row.due_at : row.due_at;
+    update.run(canonical, dueAt, row.capture_id);
+    changed += 1;
+  }
+  return changed;
+}
+
 export function createDatabase(dbPath: string): Database.Database {
   if (dbPath !== ':memory:') mkdirSync(dirname(resolve(dbPath)), { recursive: true });
 
@@ -235,6 +261,7 @@ export function createDatabase(dbPath: string): Database.Database {
   const migrated = runMigrations(db);
   db.exec(readFileSync(schemaPath, 'utf8'));
   seed(db);
+  normalizeStoredRecurrences(db);
   // A v2 database has no FTS table yet, so the upgrade could not index the migrated rows above.
   if (migrated) rebuildFts(db);
   return db;

@@ -155,12 +155,13 @@ export function LogView({
         {captures.length === 0 ? (
           <Empty>{trashMode ? 'Trash is empty.' : query ? 'No captures match that query.' : 'Nothing captured yet. Press ⌘M or the Capture button.'}</Empty>
         ) : null}
-        <ul className="divide-y divide-[var(--border)]">
+        <ul className="grid grid-cols-1 lg:grid-cols-2 lg:gap-2 lg:p-2 2xl:grid-cols-3">
           {captures.map((capture) => {
             const checked = selected.has(capture.id);
             const snippet = capture.snippet ? DOMPurify.sanitize(capture.snippet, { ALLOWED_TAGS: ['mark'], ALLOWED_ATTR: [] }) : null;
             return (
-              <li key={capture.id} className={cn('group flex gap-2 px-3 py-2.5 transition', selectedId === capture.id ? 'bg-[var(--surface-hover)]' : 'hover:bg-[var(--surface)]')}>
+              <li key={capture.id} className={cn('group flex min-w-0 gap-2 border-b border-[var(--border)] px-3 py-2.5 transition lg:gap-2.5 lg:rounded-lg lg:border lg:px-4 lg:py-3',
+                selectedId === capture.id ? 'bg-[var(--surface-hover)]' : 'bg-[#090b0d] hover:bg-[var(--surface)]')}>
                 <button type="button" onClick={() => toggle(capture.id)} aria-label="Select"
                   className={cn('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border',
                     checked ? 'border-[var(--emerald)] bg-[var(--emerald)] text-[#05130d]' : 'border-[var(--border-strong)] text-transparent')}>
@@ -181,9 +182,9 @@ export function LogView({
                   </div>
                   <button type="button" onClick={() => onSelect(capture)} dir="auto" className="mt-1 block w-full text-left">
                     {snippet ? (
-                      <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)]" dangerouslySetInnerHTML={{ __html: snippet }} />
+                      <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)] lg:line-clamp-4 lg:text-[13px]" dangerouslySetInnerHTML={{ __html: snippet }} />
                     ) : (
-                      <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)]">{capture.content}</span>
+                      <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)] lg:line-clamp-4 lg:text-[13px]">{capture.content}</span>
                     )}
                   </button>
                   <div className="mt-1 flex flex-wrap items-center gap-2">

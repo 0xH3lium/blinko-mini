@@ -5,7 +5,7 @@ import {
   upsertReminder, type Capture, type CaptureKind, type CaptureStatus, type CaptureTier,
 } from '../db/queries.js';
 import { nextDueAt, ownerTimeZone, runDeterministic, smartDefaultDueAt } from './deterministic.js';
-import { activeCommitmentCap, activeCommitmentCount, assertCanOpenCommitment, capMessage } from '../services/commitments.js';
+import { activeCommitmentCap, activeCommitmentCount, assertCanOpenCommitment, capMessage, validateRecurrence } from '../services/commitments.js';
 import { ServiceError } from '../services/errors.js';
 import { emit } from '../services/events.service.js';
 
@@ -88,9 +88,11 @@ export async function createCaptureManual(db: Database.Database, input: CreateCa
   }
 
   const createdAt = input.createdAt ?? now;
+  const recurrence = validateRecurrence(input.recurrence);
+  const recurringDueAt = recurrence ? nextDueAt(recurrence, createdAt, ownerTimeZone(db)) : null;
   const reminderDueAt = kind === 'commitment'
-    ? (input.reminderDueAt ?? smartDefaultDueAt(new Date(createdAt), ownerTimeZone(db)))
-    : (input.reminderDueAt ?? null);
+    ? (input.reminderDueAt ?? recurringDueAt ?? smartDefaultDueAt(new Date(createdAt), ownerTimeZone(db)))
+    : (input.reminderDueAt ?? recurringDueAt);
 
   db.transaction(() => {
     db.prepare(
@@ -100,7 +102,7 @@ export async function createCaptureManual(db: Database.Database, input: CreateCa
     ).run(id, input.content, kind, tier, status, input.isPinned ? 1 : 0, sourceUrl, urlTitle, urlExcerpt, createdAt, now);
     setCaptureTags(db, id, input.tags ?? []);
     if (reminderDueAt !== null) {
-      upsertReminder(db, id, { dueAt: reminderDueAt, state: 'pending', recurrence: input.recurrence ?? null });
+      upsertReminder(db, id, { dueAt: reminderDueAt, state: 'pending', recurrence });
     }
     syncCaptureFts(db, id);
   })();

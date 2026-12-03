@@ -6,6 +6,7 @@ import {
   type CaptureKind, type CaptureTier,
 } from '../db/queries.js';
 import { mergeCaptures } from './pipeline.js';
+import { normalizeRecurrence } from './recurrence.js';
 import { activeCommitmentCap, activeCommitmentCount, assertCommitmentCapSatisfied } from '../services/commitments.js';
 import { emit } from '../services/events.service.js';
 
@@ -67,7 +68,22 @@ export function parsePatch(raw: string): { patch: ValidatedPatch; errors: string
 
 function sanitizePatch(db: Database.Database, patch: ValidatedPatch): { patch: ValidatedPatch; warnings: string[] } {
   const warnings: string[] = [];
-  const updates = patch.updates.filter((update) => {
+  // Model-authored recurrence strings are untrusted: canonicalise or drop them rather than
+  // storing something that would silently never fire (or fire daily forever).
+  const recurrenceOf = (raw: string | null | undefined, label: string): string | null | undefined => {
+    if (raw === undefined) return undefined;
+    if (raw === null || !raw.trim()) return null;
+    const canonical = normalizeRecurrence(raw);
+    if (!canonical) {
+      warnings.push(`Unrecognised recurrence on ${label}: ${raw}`);
+      return undefined;
+    }
+    return canonical;
+  };
+  const updates = patch.updates.map((update) => {
+    const recurrence = recurrenceOf(update.recurrence, update.id);
+    return { ...update, ...(recurrence !== undefined ? { recurrence } : {}) };
+  }).filter((update) => {
     if (!getCaptureRow(db, update.id)) { warnings.push(`Unknown capture id: ${update.id}`); return false; }
     return true;
   });
@@ -79,7 +95,11 @@ function sanitizePatch(db: Database.Database, patch: ValidatedPatch): { patch: V
     });
     return valid.length > 0;
   });
-  return { patch: { ...patch, updates, merges }, warnings };
+  const newCaptures = patch.newCaptures.map((item, index) => {
+    const recurrence = recurrenceOf(item.recurrence, `newCaptures[${index}]`);
+    return { ...item, ...(recurrence !== undefined ? { recurrence } : {}) };
+  });
+  return { patch: { ...patch, updates, merges, newCaptures }, warnings };
 }
 
 export interface PatchDiff {

@@ -7,6 +7,7 @@ import {
 import type { Capture, CaptureKind, CapturePatch, CaptureStatus, CaptureTier, ReminderAction } from '../types/capture';
 import { cn, dueLabel, extractHashtags, isOverdue, normalizeTag, relativeTime, toLocalInput } from '../lib/utils';
 import { KindBadge } from './ui';
+import { RecurrenceField } from './RecurrenceField';
 import type { Notify } from '../types/ui';
 
 const STATUSES: CaptureStatus[] = ['active', 'done', 'dropped', 'archived'];
@@ -31,7 +32,6 @@ export function Inspector({
   const [draft, setDraft] = useState('');
   const [tagDraft, setTagDraft] = useState('');
   const [dueDraft, setDueDraft] = useState('');
-  const [recurrenceDraft, setRecurrenceDraft] = useState('');
   const [fetching, setFetching] = useState(false);
 
   useEffect(() => {
@@ -43,7 +43,6 @@ export function Inspector({
   // Follow server-side reminder changes (action buttons, scheduler) without clobbering content edits.
   useEffect(() => {
     setDueDraft(detail?.reminder ? toLocalInput(detail.reminder.dueAt) : '');
-    setRecurrenceDraft(detail?.reminder?.recurrence ?? '');
   }, [detail?.id, detail?.reminder?.dueAt]);
 
   const html = useMemo(() => (detail ? DOMPurify.sanitize(String(marked.parse(detail.content))) : ''), [detail?.content]);
@@ -79,7 +78,12 @@ export function Inspector({
   const saveReminder = () => {
     const parsed = new Date(dueDraft).getTime();
     if (!Number.isFinite(parsed)) { notify('Choose a valid due date', 'error'); return; }
-    patch({ reminder: { dueAt: parsed, recurrence: recurrenceDraft || null, state: 'pending', snoozeCount: detail.reminder?.snoozeCount ?? 0 } });
+    patch({ reminder: { dueAt: parsed, recurrence: detail.reminder?.recurrence ?? null, state: 'pending', snoozeCount: detail.reminder?.snoozeCount ?? 0 } });
+  };
+  /** Recurrence changes apply immediately — the control is discrete, so there is nothing to "save". */
+  const saveRecurrence = (next: string | null) => {
+    if (!detail.reminder) return;
+    patch({ reminder: { dueAt: detail.reminder.dueAt, recurrence: next, state: 'pending', snoozeCount: detail.reminder.snoozeCount } });
   };
   const act = (action: ReminderAction) => {
     if (locked && action !== 'done' && action !== 'drop') {
@@ -175,11 +179,8 @@ export function Inspector({
                   <button type="button" onClick={saveReminder} className="rounded bg-[var(--emerald)] px-2 py-1 text-[9.5px] font-semibold text-[#05130d]">Save</button>
                   <button type="button" onClick={() => patch({ reminder: null })} className="rounded border border-[var(--border)] px-1.5 py-1 text-[9.5px] text-[var(--rose)]">Remove</button>
                 </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="mono text-[9px] text-[var(--muted)]">↻</span>
-                  <input value={recurrenceDraft} onChange={(event) => setRecurrenceDraft(event.target.value)} dir="auto"
-                    placeholder="daily@08:00 · weekly:mon,thu@09:00 · every:6h"
-                    className="mono min-w-[150px] flex-1 rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-0.5 text-[9px] outline-none" />
+                <div className="min-w-[150px] flex-1">
+                  <RecurrenceField compact value={detail.reminder.recurrence} onChange={saveRecurrence} />
                 </div>
                 {locked ? (
                   <div className="rounded border border-[var(--rose)]/40 bg-[var(--rose-soft)] p-2">

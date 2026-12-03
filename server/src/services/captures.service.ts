@@ -7,7 +7,7 @@ import {
 } from '../db/queries.js';
 import { fetchReadable, nextDueAt, tomorrowAt } from '../engine/deterministic.js';
 import {
-  activeCommitmentCap, activeCommitmentCount, assertCanOpenCommitment, capMessage, floorMaxSnoozes,
+  activeCommitmentCap, activeCommitmentCount, assertCanOpenCommitment, capMessage, floorMaxSnoozes, validateRecurrence,
 } from './commitments.js';
 import { ServiceError } from './errors.js';
 import { emit } from './events.service.js';
@@ -78,6 +78,10 @@ export class CapturesService {
     const opensSlot = nextKind === 'commitment' && nextStatus === 'active' && nextDeleted === null && !isActiveCommitment(current);
     if (opensSlot) assertCanOpenCommitment(this.db);
 
+    const nextRecurrence = patch.reminder && patch.reminder.recurrence !== undefined
+      ? validateRecurrence(patch.reminder.recurrence)
+      : undefined;
+
     this.db.transaction(() => {
       const sets: string[] = [];
       const params: unknown[] = [];
@@ -109,7 +113,7 @@ export class CapturesService {
             dueAt: patch.reminder.dueAt,
             state: patch.reminder.state ?? (future && !terminal ? 'pending' : existing?.state ?? 'pending'),
             snoozeCount: patch.reminder.snoozeCount ?? existing?.snoozeCount ?? 0,
-            recurrence: patch.reminder.recurrence ?? existing?.recurrence ?? null,
+            recurrence: nextRecurrence !== undefined ? nextRecurrence : existing?.recurrence ?? null,
             lastNotifiedAt: existing?.lastNotifiedAt ?? null,
           });
         }
@@ -155,8 +159,18 @@ export class CapturesService {
 
     if (action === 'done') {
       if (reminder.recurrence) {
-        dueAt = nextDueAt(reminder.recurrence, now, timeZone) ?? dueAt + 86_400_000;
-        snoozeCount = 0;
+        // Anchor on the scheduled occurrence, not on "now": completing a weekly task early
+        // must advance a full cycle instead of re-firing in a few hours. An unparseable
+        // recurrence completes the capture rather than silently nagging every day.
+        const anchor = Math.max(now, reminder.dueAt);
+        const next = nextDueAt(reminder.recurrence, anchor, timeZone);
+        if (next) {
+          dueAt = next;
+          snoozeCount = 0;
+        } else {
+          state = 'done';
+          status = 'done';
+        }
       } else {
         state = 'done';
         status = 'done';

@@ -11,7 +11,7 @@ const {
   getCapture, getCommitments, getReminder, listCaptures, setSetting, upsertReminder, upsertTemplate,
 } = await import('../src/db/queries.js');
 const {
-  runDeterministic, extractHashtags, assertSafeUrl, fetchReadable, nextDueAt, smartDefaultDueAt, tomorrowAt,
+  runDeterministic, extractHashtags, assertSafeUrl, fetchReadable, nextDueAt, smartDefaultDueAt, todayAt, tomorrowAt,
 } = await import('../src/engine/deterministic.js');
 const { ingestCaptureAuto, ingestBatch, createCaptureManual, mergeCaptures, reextractEdited } = await import('../src/engine/pipeline.js');
 const { compileExtraction } = await import('../src/engine/extractor.js');
@@ -195,6 +195,59 @@ test('anti-snooze: a floor commitment at the snooze cap can only be done or drop
   const snoozed = service.reminderAction(bet.capture!.id, 'snooze4');
   assert.equal(snoozed?.reminder?.snoozeCount, 6);
   assert.equal(snoozed?.status, 'active');
+  db.close();
+});
+
+test('recurrence: forgiving input, weekly cycles anchored on the due occurrence', async () => {
+  const db = createDatabase(':memory:');
+  const tz = 'Asia/Tehran';
+  const { normalizeRecurrence, describeRecurrence } = await import('../src/engine/recurrence.js');
+
+  // The exact string that used to degrade into a daily reminder.
+  assert.equal(normalizeRecurrence('weekly:tue@08:00pm'), 'weekly:tue@20:00');
+  assert.equal(normalizeRecurrence('weekly tuesday 8pm'), 'weekly:tue@20:00');
+  assert.equal(normalizeRecurrence('daily@8:00'), 'daily@08:00');
+  assert.equal(normalizeRecurrence('every 30 m'), 'every:30m');
+  assert.equal(normalizeRecurrence('nonsense'), null);
+  assert.equal(normalizeRecurrence('weekly:tue@25:00'), null);
+  assert.equal(describeRecurrence('weekly:tue@20:00'), 'Every Tue at 20:00');
+
+  // Thursday 19:19 Tehran -> the next Tuesday, not tomorrow morning.
+  const from = Date.parse('2026-12-03T15:49:00Z');
+  assert.equal(nextDueAt('weekly:tue@20:00', from, tz), Date.parse('2026-12-08T16:30:00Z'));
+  assert.equal(nextDueAt('daily@08:00', from, tz), Date.parse('2026-12-04T04:30:00Z'));
+  assert.equal(nextDueAt('every:6h', from, tz), from + 6 * 3_600_000);
+  assert.equal(nextDueAt('nonsense', from, tz), null);
+
+  const service = initCapturesService(db);
+  // Recurrence is normalised on write, so the stored row can never be ambiguous again.
+  // Anchor the weekly cycle on today's weekday so the assertion is clock-independent.
+  const today = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short' }).format(new Date()).toLowerCase().slice(0, 3);
+  const weekly = await createCaptureManual(db, {
+    content: 'reserve food', kind: 'commitment', tier: 'floor',
+    reminderDueAt: todayAt(20, 0, new Date(), tz), recurrence: `weekly:${today}@08:00pm`,
+  });
+  const id = weekly.capture!.id;
+  assert.equal(getReminder(db, id)?.recurrence, `weekly:${today}@20:00`);
+  await assert.rejects(
+    () => createCaptureManual(db, { content: 'bad', kind: 'commitment', recurrence: 'weekly:tue@25:00' }),
+    isServiceError(400),
+  );
+
+  // Completing a recurring commitment advances a full cycle and keeps it open.
+  const dueAt = getReminder(db, id)!.dueAt;
+  const done = service.reminderAction(id, 'done');
+  assert.equal(done?.status, 'active', 'a recurring commitment stays open after Done');
+  assert.equal(done?.reminder?.snoozeCount, 0);
+  const advanced = done!.reminder!.dueAt - dueAt;
+  assert.ok(advanced > 6 * 86_400_000 && advanced < 8 * 86_400_000, `advanced about a week, got ${advanced / 86_400_000}d`);
+
+  // A legacy unparseable recurrence completes instead of silently nagging every day.
+  const legacy = await createCaptureManual(db, { content: 'legacy reminder', kind: 'commitment', tier: 'bet' });
+  upsertReminder(db, legacy.capture!.id, { dueAt: Date.now() - 1000, state: 'notified', recurrence: 'every so often' });
+  const closed = service.reminderAction(legacy.capture!.id, 'done');
+  assert.equal(closed?.status, 'done');
+  assert.equal(getReminder(db, legacy.capture!.id)?.state, 'done');
   db.close();
 });
 
