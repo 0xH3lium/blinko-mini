@@ -140,7 +140,15 @@ export class CapturesService {
     const capture = getCapture(this.db, id);
     if (!capture) return undefined;
     const reminder = capture.reminder;
-    if (!reminder) return undefined;
+
+    // A commitment without a due date still has "complete" and "drop" semantics; only the
+    // timed actions (snooze/reschedule) require a reminder row to exist.
+    if (!reminder) {
+      if (action === 'done' || action === 'drop') {
+        return this.update(id, { status: action === 'done' ? 'done' : 'dropped' });
+      }
+      return undefined;
+    }
 
     const isSnooze = SNOOZE_ACTIONS.includes(action);
     if (isSnooze && capture.kind === 'commitment' && capture.tier === 'floor') {

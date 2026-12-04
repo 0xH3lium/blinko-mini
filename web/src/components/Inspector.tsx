@@ -202,11 +202,21 @@ export function Inspector({
                 )}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <input type="datetime-local" value={dueDraft} onChange={(event) => setDueDraft(event.target.value)}
-                  className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-1 text-[12px] outline-none" />
-                <button type="button" onClick={saveReminder} className="rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]">+ Add reminder</button>
-                <span className="mono text-[11px] text-[var(--muted)]">commitments get a smart default automatically</span>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input type="datetime-local" value={dueDraft} onChange={(event) => setDueDraft(event.target.value)}
+                    className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-1 text-[12px] outline-none" />
+                  <button type="button" onClick={saveReminder} className="rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]">+ Add reminder</button>
+                </div>
+                {/* No due date, but the commitment can still be closed out. */}
+                {detail.kind === 'commitment' && detail.status === 'active' ? (
+                  <div className="flex flex-wrap gap-1">
+                    <button type="button" onClick={() => act('done')} className="flex items-center gap-1 rounded border border-[var(--emerald)]/60 px-2 py-1 text-[12px] text-[var(--emerald)]"><Check size={11} /> Done ✓</button>
+                    <button type="button" onClick={() => act('drop')} className="rounded border border-[var(--rose)]/50 px-2 py-1 text-[12px] text-[var(--rose)]">Drop</button>
+                  </div>
+                ) : (
+                  <span className="mono text-[11px] text-[var(--muted)]">commitments get a smart default automatically</span>
+                )}
               </div>
             )}
           </Section>

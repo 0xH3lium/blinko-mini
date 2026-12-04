@@ -362,3 +362,26 @@ test('merge, re-extract, trash retention and restore keep FTS in sync', async ()
   assert.ok(emptyTrash(db) >= 1);
   db.close();
 });
+
+test('a commitment without a reminder can still be completed or dropped', async () => {
+  const db = createDatabase(':memory:');
+  const service = initCapturesService(db);
+
+  // Commitments get a smart default due date; strip it so the row has no reminder at all.
+  const bare = await createCaptureManual(db, { content: 'ship the draft', kind: 'commitment', tier: 'bet' });
+  const id = bare.capture!.id;
+  service.update(id, { reminder: null });
+  assert.equal(getReminder(db, id), undefined, 'no reminder should exist');
+
+  // Snoozing needs a due date; it must still be rejected rather than silently succeed.
+  assert.equal(service.reminderAction(id, 'snooze1'), undefined);
+
+  const done = service.reminderAction(id, 'done');
+  assert.equal(done?.status, 'done', 'completing a reminder-less commitment must work');
+
+  const second = await createCaptureManual(db, { content: 'abandon this bet', kind: 'commitment', tier: 'bet' });
+  service.update(second.capture!.id, { reminder: null });
+  const dropped = service.reminderAction(second.capture!.id, 'drop');
+  assert.equal(dropped?.status, 'dropped');
+  db.close();
+});
