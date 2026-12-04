@@ -35,7 +35,7 @@ function BulkButton({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-medium transition active:scale-[0.97]',
+        'flex items-center gap-1 rounded-md border px-2 py-1 text-[12px] font-medium transition active:scale-[0.97]',
         tone === 'emerald' ? 'border-[var(--emerald)]/50 text-[var(--emerald)] hover:bg-[var(--emerald-soft)]'
           : tone === 'rose' ? 'border-[var(--rose)]/45 text-[var(--rose)] hover:bg-[var(--rose-soft)]'
             : tone === 'amber' ? 'border-[var(--amber)]/45 text-[var(--amber)] hover:bg-[var(--amber-soft)]'
@@ -64,7 +64,7 @@ function CardAction({
       title={label}
       aria-label={label}
       className={cn(
-        'rounded-md border border-transparent p-1.5 transition active:scale-90',
+        'rounded-md border border-transparent p-1.5 transition hover:bg-[var(--surface-hover)] active:scale-90',
         tone === 'emerald' ? 'text-[var(--muted)] hover:border-[var(--emerald)]/30 hover:bg-[var(--emerald-soft)] hover:text-[var(--emerald)]'
           : tone === 'rose' ? 'text-[var(--muted)] hover:border-[var(--rose)]/30 hover:bg-[var(--rose-soft)] hover:text-[var(--rose)]'
             : tone === 'amber' ? 'text-[var(--muted)] hover:border-[var(--amber)]/30 hover:bg-[var(--amber-soft)] hover:text-[var(--amber)]'
@@ -140,7 +140,7 @@ export function LogView({
               onChange={(event) => onQuery(event.target.value)}
               dir="auto"
               placeholder="Search · b:commitment  #tag  due:today  has:url"
-              className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--muted)]"
+              className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-[var(--muted)]"
             />
             {query ? (
               <button type="button" onClick={() => onQuery('')} title="Clear search"
@@ -148,7 +148,7 @@ export function LogView({
                 <X size={12} />
               </button>
             ) : (
-              <span className="mono hidden shrink-0 rounded border border-[var(--border)] px-1 py-px text-[9px] text-[var(--muted)] sm:block">/</span>
+              <span className="mono hidden shrink-0 rounded border border-[var(--border)] px-1 py-px text-[11px] text-[var(--muted)] sm:block">/</span>
             )}
           </div>
           <button
@@ -156,7 +156,7 @@ export function LogView({
             onClick={() => onTrashMode(!trashMode)}
             title="Trash"
             className={cn(
-              'flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition active:scale-[0.97]',
+              'flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[12.5px] font-medium transition active:scale-[0.97]',
               trashMode
                 ? 'border-[var(--rose)]/60 bg-[var(--rose-soft)] text-[var(--rose)]'
                 : 'border-[var(--border-strong)] text-[var(--hint)] hover:border-[var(--rose)]/40 hover:text-[var(--text)]',
@@ -169,12 +169,12 @@ export function LogView({
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {trashMode ? (
             <>
-              <span className="mono flex items-center gap-1.5 rounded-md border border-[var(--rose)]/30 bg-[var(--rose-soft)] px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--rose)]">
+              <span className="mono flex items-center gap-1.5 rounded-md border border-[var(--rose)]/30 bg-[var(--rose-soft)] px-2 py-1 text-[12px] uppercase tracking-wider text-[var(--rose)]">
                 <Trash2 size={10} /> soft-deleted
               </span>
               {total > 0 ? (
                 <button type="button" onClick={onEmptyTrash}
-                  className="rounded-md border border-[var(--rose)]/50 px-2 py-1 text-[10px] text-[var(--rose)] transition hover:bg-[var(--rose-soft)]">
+                  className="rounded-md border border-[var(--rose)]/50 px-2 py-1 text-[12px] text-[var(--rose)] transition hover:bg-[var(--rose-soft)]">
                   Empty trash
                 </button>
               ) : null}
@@ -184,7 +184,7 @@ export function LogView({
               {STATUS_FILTERS.map((item) => (
                 <button key={item.key} type="button" onClick={() => onStatus(item.key)}
                   className={cn(
-                    'rounded-md px-2.5 py-1 text-[10.5px] font-medium tracking-wide transition',
+                    'rounded-md px-2.5 py-1 text-[12px] font-medium tracking-wide transition',
                     status === item.key
                       ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] shadow-[inset_0_0_0_1px_rgba(52,211,153,0.28)]'
                       : 'text-[var(--hint)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]',
@@ -195,7 +195,7 @@ export function LogView({
             </div>
           )}
 
-          <span className="mono text-[10px] tabular text-[var(--muted)]">
+          <span className="mono text-[12px] tabular text-[var(--muted)]">
             {total} {total === 1 ? 'item' : 'items'}
           </span>
 
@@ -205,7 +205,7 @@ export function LogView({
               value={sort}
               onChange={(event) => onSort(event.target.value as CaptureSort)}
               aria-label="Sort captures"
-              className="cursor-pointer bg-transparent text-[10.5px] text-[var(--hint)] outline-none"
+              className="cursor-pointer bg-transparent text-[12px] text-[var(--hint)] outline-none"
             >
               {SORTS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
             </select>
@@ -217,10 +217,10 @@ export function LogView({
       {selected.size > 0 ? (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--emerald)]/25 bg-[var(--emerald-soft)] px-3 py-2">
           <button type="button" onClick={toggleAll}
-            className="flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[10.5px] text-[var(--hint)] transition hover:text-[var(--text)]">
+            className="flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[12px] text-[var(--hint)] transition hover:text-[var(--text)]">
             {allSelected ? <X size={11} /> : <CheckCheck size={11} />} {allSelected ? 'Clear' : 'All'}
           </button>
-          <span className="mono rounded-md bg-[var(--emerald)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--emerald)] tabular">
+          <span className="mono rounded-md bg-[var(--emerald)]/15 px-1.5 py-0.5 text-[12px] font-semibold text-[var(--emerald)] tabular">
             {selected.size} selected
           </span>
           {trashMode ? (
@@ -237,7 +237,7 @@ export function LogView({
                   onChange={(event) => setTagDraft(event.target.value)}
                   onKeyDown={(event) => { if (event.key === 'Enter') addTagToSelection(); }}
                   placeholder="+tag"
-                  className="w-16 rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] px-1.5 py-1 text-[10px] outline-none placeholder:text-[var(--muted)] focus:border-[var(--emerald)]/50"
+                  className="w-16 rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] px-1.5 py-1 text-[12px] outline-none placeholder:text-[var(--muted)] focus:border-[var(--emerald)]/50"
                 />
                 <BulkButton onClick={addTagToSelection}>Tag</BulkButton>
               </span>
@@ -254,16 +254,16 @@ export function LogView({
             <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]">
               {trashMode ? <Trash2 size={18} /> : <Inbox size={18} />}
             </span>
-            <p className="mt-3 text-[12.5px] text-[var(--hint)]">
+            <p className="mt-3 text-[14px] text-[var(--hint)]">
               {trashMode ? 'Trash is empty.' : query ? 'No captures match that query.' : 'Nothing captured yet.'}
             </p>
             {!trashMode && !query ? (
-              <p className="mono mt-1 text-[10px] text-[var(--muted)]">Press ⌘M or hit Capture to add the first one.</p>
+              <p className="mono mt-1 text-[12px] text-[var(--muted)]">Press ⌘M or hit Capture to add the first one.</p>
             ) : null}
           </div>
         ) : null}
 
-        <ul className="grid grid-cols-1 lg:grid-cols-2 lg:gap-2.5 lg:p-2.5 2xl:grid-cols-3">
+        <ul className="grid grid-cols-1 content-start items-start gap-px md:grid-cols-2 md:gap-2.5 md:p-2.5 xl:grid-cols-3 2xl:grid-cols-4">
           {captures.map((capture) => {
             const checked = selected.has(capture.id);
             const isSelected = selectedId === capture.id;
@@ -275,18 +275,18 @@ export function LogView({
               <li
                 key={capture.id}
                 className={cn(
-                  'group relative flex min-w-0 gap-2.5 overflow-hidden border-b border-[var(--border)] px-3 py-3 transition-colors',
-                  'lg:rounded-xl lg:border lg:px-3.5 lg:py-3',
+                  'group relative flex min-w-0 gap-3 overflow-hidden border-b border-[var(--border)] px-3.5 py-3 transition-colors',
+                  'md:self-start md:rounded-xl md:border md:px-3.5',
                   isSelected
-                    ? 'bg-[var(--surface-hover)] lg:border-[var(--emerald)]/45 lg:shadow-card'
-                    : 'bg-[#090b0d] hover:bg-[var(--surface)] lg:border-[var(--border)] lg:bg-[var(--surface)]/50 lg:hover:border-[var(--border-strong)] lg:hover:bg-[var(--surface)]',
+                    ? 'bg-[var(--surface-hover)] md:border-[var(--emerald)]/45 md:shadow-card'
+                    : 'bg-[#090b0d] hover:bg-[var(--surface)] md:border-[var(--border)] md:bg-[var(--surface)]/50 md:hover:border-[var(--border-strong)] md:hover:bg-[var(--surface)]',
                   checked && 'bg-[var(--emerald-soft)]/40',
                 )}
               >
                 {/* status rail */}
                 <span
                   aria-hidden
-                  className={cn('absolute inset-y-0 left-0 hidden w-[2px] lg:block',
+                  className={cn('absolute inset-y-0 left-0 hidden w-[2px] md:block',
                     overdue ? 'bg-[var(--rose)]'
                       : capture.isPinned ? 'bg-[var(--amber)]'
                         : capture.status === 'done' ? 'bg-[var(--emerald)]/60'
@@ -299,28 +299,28 @@ export function LogView({
                   onClick={() => toggle(capture.id)}
                   aria-label={checked ? 'Deselect' : 'Select'}
                   className={cn(
-                    'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition active:scale-90',
+                    'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition active:scale-90',
                     checked
                       ? 'border-[var(--emerald)] bg-[var(--emerald)] text-[#05130d]'
                       : 'border-[var(--border-strong)] text-transparent hover:border-[var(--emerald)]/60 hover:bg-[var(--emerald-soft)]',
                   )}
                 >
-                  <Check size={11} strokeWidth={3} />
+                  <Check size={12} strokeWidth={3} />
                 </button>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <KindBadge capture={capture} />
                     <StatusBadge status={capture.status} />
-                    {capture.isPinned ? <Pin size={10} className="shrink-0 text-[var(--amber)]" /> : null}
+                    {capture.isPinned ? <Pin size={11} className="shrink-0 text-[var(--amber)]" /> : null}
                     {capture.reminder ? (
-                      <span className={cn('mono flex items-center gap-1 text-[9.5px] tabular',
+                      <span className={cn('mono flex items-center gap-1 text-[11.5px] tabular',
                         overdue ? 'text-[var(--rose)]' : 'text-[var(--hint)]')}>
-                        <Clock size={9} /> {dueLabel(capture.reminder.dueAt)}
+                        <Clock size={10} /> {dueLabel(capture.reminder.dueAt)}
                         {capture.reminder.snoozeCount > 0 ? ` · ${capture.reminder.snoozeCount}×` : ''}
                       </span>
                     ) : null}
-                    <span className="mono ml-auto shrink-0 text-[9.5px] text-[var(--muted)]">{relativeTime(capture.createdAt)}</span>
+                    <span className="mono ml-auto shrink-0 text-[11.5px] text-[var(--muted)]">{relativeTime(capture.createdAt)}</span>
                   </div>
 
                   <button
@@ -330,33 +330,44 @@ export function LogView({
                     className="snippet mt-1.5 block w-full text-left"
                   >
                     {snippet ? (
-                      <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)] lg:line-clamp-4 lg:text-[13px]" dangerouslySetInnerHTML={{ __html: snippet }} />
+                      <span className="line-clamp-4 whitespace-pre-wrap text-[14.5px] leading-[1.55] text-[var(--text)] lg:text-[15px]" dangerouslySetInnerHTML={{ __html: snippet }} />
                     ) : (
-                      <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)] lg:line-clamp-4 lg:text-[13px]">{capture.content}</span>
+                      <span className="line-clamp-4 whitespace-pre-wrap text-[14.5px] leading-[1.55] text-[var(--text)] lg:text-[15px]">{capture.content}</span>
                     )}
                   </button>
 
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <TagList tags={capture.tags} />
-                    {capture.sourceUrl ? (
-                      <span className="mono truncate text-[9.5px] text-[var(--cyan)]">{capture.urlTitle || capture.sourceUrl}</span>
-                    ) : null}
-                    <span className="ml-auto flex items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                      {trashMode ? (
-                        <CardAction label="Restore" tone="emerald" icon={<Undo2 size={13} />} onClick={() => onRestore(capture.id)} />
-                      ) : (
-                        <>
-                          <CardAction label={capture.isPinned ? 'Unpin' : 'Pin'} tone="amber" active={capture.isPinned}
-                            icon={<Pin size={13} />} onClick={() => onPin(capture)} />
-                          {capture.status === 'active' ? (
-                            <CardAction label="Mark done" tone="emerald" icon={<CheckCheck size={13} />} onClick={() => onDone(capture)} />
-                          ) : null}
-                          <CardAction label="Extract" tone="emerald" icon={<Sparkles size={13} />} onClick={() => onExtract([capture.id])} />
-                          <CardAction label="Move to trash" tone="rose" icon={<Trash2 size={13} />} onClick={() => onDelete(capture)} />
-                        </>
-                      )}
-                    </span>
-                  </div>
+                  {capture.tags.length > 0 || capture.sourceUrl ? (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pb-1 pr-24">
+                      <TagList tags={capture.tags} />
+                      {capture.sourceUrl ? (
+                        <span className="mono truncate text-[11.5px] text-[var(--cyan)]">{capture.urlTitle || capture.sourceUrl}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* Actions float over the card so they never reserve dead space. */}
+                  <span
+                    className={cn(
+                      'absolute bottom-1.5 right-2 flex items-center gap-0.5 rounded-lg border px-1 py-0.5 transition',
+                      'border-[var(--border)] bg-[var(--surface-2)]/95 shadow-float backdrop-blur',
+                      'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                      isSelected && 'opacity-100',
+                    )}
+                  >
+                    {trashMode ? (
+                      <CardAction label="Restore" tone="emerald" icon={<Undo2 size={15} />} onClick={() => onRestore(capture.id)} />
+                    ) : (
+                      <>
+                        <CardAction label={capture.isPinned ? 'Unpin' : 'Pin'} tone="amber" active={capture.isPinned}
+                          icon={<Pin size={15} />} onClick={() => onPin(capture)} />
+                        {capture.status === 'active' ? (
+                          <CardAction label="Mark done" tone="emerald" icon={<CheckCheck size={15} />} onClick={() => onDone(capture)} />
+                        ) : null}
+                        <CardAction label="Extract" tone="emerald" icon={<Sparkles size={15} />} onClick={() => onExtract([capture.id])} />
+                        <CardAction label="Move to trash" tone="rose" icon={<Trash2 size={15} />} onClick={() => onDelete(capture)} />
+                      </>
+                    )}
+                  </span>
                 </div>
               </li>
             );
@@ -366,7 +377,7 @@ export function LogView({
         {hasMore ? (
           <div className="flex justify-center py-4">
             <button type="button" onClick={onLoadMore}
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3.5 py-1.5 text-[11px] text-[var(--hint)] transition hover:border-[var(--emerald)]/40 hover:text-[var(--text)] active:scale-[0.98]">
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3.5 py-1.5 text-[12.5px] text-[var(--hint)] transition hover:border-[var(--emerald)]/40 hover:text-[var(--text)] active:scale-[0.98]">
               <LoaderCircle size={11} /> Load more
             </button>
           </div>

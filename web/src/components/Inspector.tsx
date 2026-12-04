@@ -53,8 +53,8 @@ export function Inspector({
     return (
       <div className="drawer" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
         <div className="drawer-panel items-center justify-center">
-          <p className="text-[11px] text-[var(--muted)]">Loading…</p>
-          <button type="button" onClick={onClose} className="mt-2 rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)]">Close</button>
+          <p className="text-[12.5px] text-[var(--muted)]">Loading…</p>
+          <button type="button" onClick={onClose} className="mt-2 rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]">Close</button>
         </div>
       </div>
     );
@@ -99,19 +99,19 @@ export function Inspector({
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-3 py-2">
           <KindBadge capture={detail} />
           <select value={detail.kind} onChange={(event) => setKind(event.target.value as CaptureKind)}
-            className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-1 text-[10px]">
+            className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-1 text-[12px]">
             <option value="log">log</option>
             <option value="commitment">commitment</option>
           </select>
           {detail.kind === 'commitment' ? (
             <select value={detail.tier ?? 'floor'} onChange={(event) => setTier(event.target.value as CaptureTier)}
-              className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-1 text-[10px]">
+              className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-1 text-[12px]">
               <option value="floor">floor</option>
               <option value="bet">bet</option>
             </select>
           ) : null}
           <select value={detail.status} onChange={(event) => patch({ status: event.target.value as CaptureStatus })}
-            className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-1 text-[10px]">
+            className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-1 text-[12px]">
             {STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
           </select>
           <button type="button" onClick={() => patch({ isPinned: !detail.isPinned })} title="Pin"
@@ -132,22 +132,22 @@ export function Inspector({
               <div>
                 <textarea value={draft} onChange={(event) => setDraft(event.target.value)} dir="auto" rows={8} autoFocus
                   onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { patch({ content: draft }); setEditing(false); } }}
-                  className="w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-2.5 text-[12.5px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
+                  className="w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-2.5 text-[14px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
                 <div className="mt-2 flex gap-1.5">
-                  <button type="button" onClick={() => { patch({ content: draft }); setEditing(false); }} className="rounded bg-[var(--emerald)] px-2 py-1 text-[10px] font-semibold text-[#05130d]">Save ⌘Enter</button>
-                  <button type="button" onClick={() => { setDraft(detail.content); setEditing(false); }} className="rounded border border-[var(--border-strong)] px-2 py-1 text-[10px] text-[var(--hint)]">Cancel</button>
+                  <button type="button" onClick={() => { patch({ content: draft }); setEditing(false); }} className="rounded bg-[var(--emerald)] px-2 py-1 text-[12px] font-semibold text-[#05130d]">Save ⌘Enter</button>
+                  <button type="button" onClick={() => { setDraft(detail.content); setEditing(false); }} className="rounded border border-[var(--border-strong)] px-2 py-1 text-[12px] text-[var(--hint)]">Cancel</button>
                 </div>
               </div>
             ) : (
               <div className="group relative">
-                <div className="markdown text-[12.5px]" dir="auto" dangerouslySetInnerHTML={{ __html: html }} />
+                <div className="markdown text-[14px]" dir="auto" dangerouslySetInnerHTML={{ __html: html }} />
                 <button type="button" onClick={() => setEditing(true)} className="absolute right-0 top-0 rounded border border-[var(--border)] bg-[var(--surface-2)] p-1 text-[var(--muted)] hover:text-[var(--text)]"><Pencil size={11} /></button>
               </div>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button type="button" onClick={() => patch({ tags: [...new Set([...detail.tags, ...extractHashtags(detail.content)])] })}
-                className="rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)] hover:text-[var(--text)]">Extract #tags</button>
-              <span className="mono text-[9.5px] text-[var(--muted)]">{relativeTime(detail.createdAt)} · {detail.id.slice(0, 8)}</span>
+                className="rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)] hover:text-[var(--text)]">Extract #tags</button>
+              <span className="mono text-[11.5px] text-[var(--muted)]">{relativeTime(detail.createdAt)} · {detail.id.slice(0, 8)}</span>
             </div>
           </Section>
 
@@ -155,11 +155,11 @@ export function Inspector({
             <div className="flex flex-wrap items-center gap-1" dir="auto">
               {detail.tags.map((tag) => (
                 <button key={tag} type="button" onClick={() => patch({ tags: detail.tags.filter((item) => item !== tag) })}
-                  className="mono rounded bg-[var(--emerald-soft)] px-1.5 py-0.5 text-[10px] text-[var(--emerald)]">#{tag} ×</button>
+                  className="mono rounded bg-[var(--emerald-soft)] px-1.5 py-0.5 text-[12px] text-[var(--emerald)]">#{tag} ×</button>
               ))}
               <input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} dir="auto"
                 onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTag(tagDraft); } }}
-                list="inspector-tags" placeholder="+ tag" className="w-[90px] bg-transparent px-1 py-0.5 text-[10px] outline-none" />
+                list="inspector-tags" placeholder="+ tag" className="w-[90px] bg-transparent px-1 py-0.5 text-[12px] outline-none" />
               <datalist id="inspector-tags">{allTags.map((tag) => <option key={tag} value={tag} />)}</datalist>
             </div>
           </Section>
@@ -168,45 +168,45 @@ export function Inspector({
             {detail.reminder ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={cn('mono flex items-center gap-1 text-[10.5px]', isOverdue(detail.reminder.dueAt) ? 'text-[var(--rose)]' : 'text-[var(--hint)]')}>
+                  <span className={cn('mono flex items-center gap-1 text-[12px]', isOverdue(detail.reminder.dueAt) ? 'text-[var(--rose)]' : 'text-[var(--hint)]')}>
                     <Clock size={11} /> {dueLabel(detail.reminder.dueAt)} · {detail.reminder.state}
                     {detail.reminder.snoozeCount ? ` · snoozed ${detail.reminder.snoozeCount}×` : ''}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <input type="datetime-local" value={dueDraft} onChange={(event) => setDueDraft(event.target.value)}
-                    className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-1 text-[10px] outline-none focus:border-[var(--emerald)]" />
-                  <button type="button" onClick={saveReminder} className="rounded bg-[var(--emerald)] px-2 py-1 text-[9.5px] font-semibold text-[#05130d]">Save</button>
-                  <button type="button" onClick={() => patch({ reminder: null })} className="rounded border border-[var(--border)] px-1.5 py-1 text-[9.5px] text-[var(--rose)]">Remove</button>
+                    className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-1 text-[12px] outline-none focus:border-[var(--emerald)]" />
+                  <button type="button" onClick={saveReminder} className="rounded bg-[var(--emerald)] px-2 py-1 text-[11.5px] font-semibold text-[#05130d]">Save</button>
+                  <button type="button" onClick={() => patch({ reminder: null })} className="rounded border border-[var(--border)] px-1.5 py-1 text-[11.5px] text-[var(--rose)]">Remove</button>
                 </div>
                 <div className="min-w-[150px] flex-1">
                   <RecurrenceField compact value={detail.reminder.recurrence} onChange={saveRecurrence} />
                 </div>
                 {locked ? (
                   <div className="rounded border border-[var(--rose)]/40 bg-[var(--rose-soft)] p-2">
-                    <p className="mono text-[9.5px] text-[var(--rose)]">⚠️ Snooze limit reached — execute or drop:</p>
+                    <p className="mono text-[11.5px] text-[var(--rose)]">⚠️ Snooze limit reached — execute or drop:</p>
                     <div className="mt-1.5 flex gap-1">
-                      <button type="button" onClick={() => act('done')} className="flex items-center gap-1 rounded border border-[var(--emerald)]/60 px-2 py-1 text-[10px] text-[var(--emerald)]"><Check size={11} /> Done ✓</button>
-                      <button type="button" onClick={() => act('drop')} className="flex items-center gap-1 rounded border border-[var(--rose)]/50 px-2 py-1 text-[10px] text-[var(--rose)]"><X size={11} /> Drop (Accept Failure)</button>
+                      <button type="button" onClick={() => act('done')} className="flex items-center gap-1 rounded border border-[var(--emerald)]/60 px-2 py-1 text-[12px] text-[var(--emerald)]"><Check size={11} /> Done ✓</button>
+                      <button type="button" onClick={() => act('drop')} className="flex items-center gap-1 rounded border border-[var(--rose)]/50 px-2 py-1 text-[12px] text-[var(--rose)]"><X size={11} /> Drop (Accept Failure)</button>
                     </div>
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1">
-                    <button type="button" onClick={() => act('done')} className="flex items-center gap-1 rounded border border-[var(--emerald)]/60 px-2 py-1 text-[10px] text-[var(--emerald)]"><Check size={11} /> Done ✓</button>
-                    <button type="button" onClick={() => act('snooze1')} className="rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)]">+1h</button>
-                    <button type="button" onClick={() => act('snooze4')} className="rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)]">+4h</button>
-                    <button type="button" onClick={() => act('tomorrow')} className="flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)]"><Sunrise size={10} /> Tomorrow</button>
-                    <button type="button" onClick={() => act('week')} className="flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)]"><CalendarDays size={10} /> +1w</button>
-                    <button type="button" onClick={() => act('drop')} className="rounded border border-[var(--rose)]/50 px-2 py-1 text-[10px] text-[var(--rose)]">Drop</button>
+                    <button type="button" onClick={() => act('done')} className="flex items-center gap-1 rounded border border-[var(--emerald)]/60 px-2 py-1 text-[12px] text-[var(--emerald)]"><Check size={11} /> Done ✓</button>
+                    <button type="button" onClick={() => act('snooze1')} className="rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]">+1h</button>
+                    <button type="button" onClick={() => act('snooze4')} className="rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]">+4h</button>
+                    <button type="button" onClick={() => act('tomorrow')} className="flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]"><Sunrise size={10} /> Tomorrow</button>
+                    <button type="button" onClick={() => act('week')} className="flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]"><CalendarDays size={10} /> +1w</button>
+                    <button type="button" onClick={() => act('drop')} className="rounded border border-[var(--rose)]/50 px-2 py-1 text-[12px] text-[var(--rose)]">Drop</button>
                   </div>
                 )}
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-1.5">
                 <input type="datetime-local" value={dueDraft} onChange={(event) => setDueDraft(event.target.value)}
-                  className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-1 text-[10px] outline-none" />
-                <button type="button" onClick={saveReminder} className="rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)]">+ Add reminder</button>
-                <span className="mono text-[9px] text-[var(--muted)]">commitments get a smart default automatically</span>
+                  className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-1 text-[12px] outline-none" />
+                <button type="button" onClick={saveReminder} className="rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)]">+ Add reminder</button>
+                <span className="mono text-[11px] text-[var(--muted)]">commitments get a smart default automatically</span>
               </div>
             )}
           </Section>
@@ -214,23 +214,23 @@ export function Inspector({
           <Section title="Source URL">
             {detail.sourceUrl ? (
               <div className="space-y-1.5">
-                <a href={detail.sourceUrl} target="_blank" rel="noreferrer" className="mono flex items-center gap-1 break-all text-[10px] text-[var(--cyan)]"><ExternalLink size={10} /> {detail.sourceUrl}</a>
-                {detail.urlTitle ? <p className="text-[11px] text-[var(--text)]">{detail.urlTitle}</p> : null}
-                {detail.urlExcerpt ? <p className="text-[10px] leading-relaxed text-[var(--hint)]">{detail.urlExcerpt}</p> : null}
+                <a href={detail.sourceUrl} target="_blank" rel="noreferrer" className="mono flex items-center gap-1 break-all text-[12px] text-[var(--cyan)]"><ExternalLink size={10} /> {detail.sourceUrl}</a>
+                {detail.urlTitle ? <p className="text-[12.5px] text-[var(--text)]">{detail.urlTitle}</p> : null}
+                {detail.urlExcerpt ? <p className="text-[12px] leading-relaxed text-[var(--hint)]">{detail.urlExcerpt}</p> : null}
               </div>
-            ) : <p className="text-[10.5px] text-[var(--muted)]">No URL attached.</p>}
+            ) : <p className="text-[12px] text-[var(--muted)]">No URL attached.</p>}
             <div className="mt-2 flex items-center gap-1.5">
               <button type="button" disabled={fetching || !detail.sourceUrl} onClick={() => {
                 setFetching(true);
                 void onFetchUrl(detail.id).catch((error: unknown) => notify(error instanceof Error ? error.message : 'Fetch failed', 'error')).finally(() => setFetching(false));
-              }} className="flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--hint)] disabled:opacity-40">
+              }} className="flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[12px] text-[var(--hint)] disabled:opacity-40">
                 <RefreshCw size={10} className={fetching ? 'animate-spin' : ''} /> Re-fetch Readability
               </button>
             </div>
           </Section>
 
           <Section title="Timestamps">
-            <div className="mono space-y-0.5 text-[9.5px] text-[var(--muted)]">
+            <div className="mono space-y-0.5 text-[11.5px] text-[var(--muted)]">
               <p>created {new Date(detail.createdAt).toLocaleString()}</p>
               <p>updated {new Date(detail.updatedAt).toLocaleString()}</p>
               {deleted ? <p className="text-[var(--rose)]">deleted {new Date(detail.deletedAt!).toLocaleString()}</p> : null}
@@ -245,7 +245,7 @@ export function Inspector({
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-b border-[var(--border)] p-3">
-      <div className="text-[9px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">{title}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">{title}</div>
       <div className="mt-2">{children}</div>
     </section>
   );

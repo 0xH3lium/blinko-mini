@@ -18,9 +18,9 @@ export function Toast({ message, tone, action, onDismiss }: {
         tone === 'success' && 'border-[var(--emerald)]', tone === 'error' && 'border-[var(--rose)]')}
     >
       <Icon size={16} className={cn('shrink-0', tone === 'success' ? 'text-[var(--emerald)]' : tone === 'error' ? 'text-[var(--rose)]' : 'text-[var(--cyan)]')} />
-      <span className="min-w-0 flex-1 text-[12px] text-[var(--text)]">{message}</span>
+      <span className="min-w-0 flex-1 text-[13.5px] text-[var(--text)]">{message}</span>
       {action ? (
-        <button type="button" onClick={() => { action.run(); onDismiss(); }} className="mono rounded border border-[var(--emerald)] px-1.5 py-0.5 text-[10px] text-[var(--emerald)]">{action.label}</button>
+        <button type="button" onClick={() => { action.run(); onDismiss(); }} className="mono rounded border border-[var(--emerald)] px-1.5 py-0.5 text-[12px] text-[var(--emerald)]">{action.label}</button>
       ) : null}
       <button type="button" onClick={onDismiss} aria-label="Dismiss notification" className="rounded p-0.5 text-[var(--muted)] hover:text-[var(--text)]"><X size={13} /></button>
     </div>, document.body,

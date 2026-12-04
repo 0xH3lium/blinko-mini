@@ -21,19 +21,19 @@ export function CommitmentsView({
     && (capture.reminder?.snoozeCount ?? 0) >= floorMaxSnoozes;
 
   return (
-    <div className="h-full overflow-y-auto px-3 pt-3 pb-24 sm:pb-3">
+    <div className="h-full overflow-y-auto px-3 pt-3 pb-24 sm:pb-4">
       <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text)]"><Target size={14} className="text-[var(--emerald)]" /> Active commitments</span>
-          <span className={cn('mono rounded px-1.5 py-0.5 text-[11px]', atCap ? 'bg-[var(--rose-soft)] text-[var(--rose)]' : 'bg-[var(--emerald-soft)] text-[var(--emerald)]')}>
+          <span className="flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--text)]"><Target size={14} className="text-[var(--emerald)]" /> Active commitments</span>
+          <span className={cn('mono rounded px-1.5 py-0.5 text-[12.5px]', atCap ? 'bg-[var(--rose-soft)] text-[var(--rose)]' : 'bg-[var(--emerald-soft)] text-[var(--emerald)]')}>
             {active.length}/{cap}
           </span>
           {overdueCount > 0 ? (
-            <span className="mono flex items-center gap-1 rounded bg-[var(--amber-soft)] px-1.5 py-0.5 text-[10px] text-[var(--amber)]"><Flame size={10} /> {overdueCount} overdue</span>
+            <span className="mono flex items-center gap-1 rounded bg-[var(--amber-soft)] px-1.5 py-0.5 text-[12px] text-[var(--amber)]"><Flame size={10} /> {overdueCount} overdue</span>
           ) : null}
           <button type="button" onClick={onAdd} disabled={atCap}
             title={atCap ? 'Cap reached — finish or drop one first' : 'Add commitment'}
-            className="ml-auto flex items-center gap-1 rounded bg-[var(--emerald)] px-2.5 py-1.5 text-[11px] font-semibold text-[#05130d] disabled:cursor-not-allowed disabled:opacity-40">
+            className="ml-auto flex items-center gap-1 rounded bg-[var(--emerald)] px-2.5 py-1.5 text-[12.5px] font-semibold text-[#05130d] disabled:cursor-not-allowed disabled:opacity-40">
             <Plus size={12} /> Add commitment
           </button>
         </div>
@@ -42,14 +42,14 @@ export function CommitmentsView({
             <span key={index} className={cn('h-1.5 flex-1 rounded-full', index < active.length ? (atCap ? 'bg-[var(--rose)]' : 'bg-[var(--emerald)]') : 'bg-[var(--surface-hover)]')} />
           ))}
         </div>
-        <p className="mono mt-1.5 text-[9.5px] text-[var(--muted)]">
+        <p className="mono mt-1.5 text-[11.5px] text-[var(--muted)]">
           {atCap ? 'Cap reached. Finish or drop an active commitment to open a slot.' : `${cap - active.length} slot${cap - active.length === 1 ? '' : 's'} free · floor commitments lock after ${floorMaxSnoozes} snoozes.`}
         </p>
       </div>
 
       <SectionTitle icon={<AlertTriangle size={12} className="text-[var(--rose)]" />} title="Floor" hint="high-downside · must not be snoozed away" count={floor.length} />
       {floor.length === 0 ? <Empty>No floor commitments. Good.</Empty> : (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {floor.map((capture) => (
             <CommitmentCard key={capture.id} capture={capture} locked={locked(capture)} floorMaxSnoozes={floorMaxSnoozes}
               onSelect={onSelect} onAction={onReminderAction} notify={notify} />
@@ -59,7 +59,7 @@ export function CommitmentsView({
 
       <SectionTitle icon={<Target size={12} className="text-[var(--cyan)]" />} title="Bets" hint="optional · high-upside" count={bet.length} />
       {bet.length === 0 ? <Empty>No bets running.</Empty> : (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {bet.map((capture) => (
             <CommitmentCard key={capture.id} capture={capture} locked={false} floorMaxSnoozes={floorMaxSnoozes}
               onSelect={onSelect} onAction={onReminderAction} notify={notify} />
@@ -74,9 +74,9 @@ function SectionTitle({ icon, title, hint, count }: { icon: React.ReactNode; tit
   return (
     <div className="mt-4 mb-2 flex flex-wrap items-center gap-1.5">
       {icon}
-      <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--hint)]">{title}</span>
-      <span className="mono rounded bg-[var(--surface-2)] px-1.5 text-[10px] text-[var(--muted)]">{count}</span>
-      <span className="mono text-[9.5px] text-[var(--muted)]">{hint}</span>
+      <span className="text-[12.5px] font-semibold uppercase tracking-[0.16em] text-[var(--hint)]">{title}</span>
+      <span className="mono rounded bg-[var(--surface-2)] px-1.5 text-[12px] text-[var(--muted)]">{count}</span>
+      <span className="mono text-[11.5px] text-[var(--muted)]">{hint}</span>
     </div>
   );
 }
@@ -104,27 +104,27 @@ function CommitmentCard({
   return (
     <div className={cn('rounded-lg border bg-[var(--surface)] p-3', overdue ? 'border-[var(--rose)]/50' : 'border-[var(--border)]')}>
       <button type="button" onClick={() => onSelect(capture)} dir="auto" className="block w-full text-left">
-        <p className="line-clamp-3 whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--text)]">{capture.content}</p>
+        <p className="line-clamp-3 whitespace-pre-wrap text-[14.5px] leading-relaxed text-[var(--text)]">{capture.content}</p>
       </button>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {reminder ? (
-          <span className={cn('mono flex items-center gap-1 text-[10px]', overdue ? 'text-[var(--rose)]' : 'text-[var(--hint)]')}>
+          <span className={cn('mono flex items-center gap-1 text-[12px]', overdue ? 'text-[var(--rose)]' : 'text-[var(--hint)]')}>
             <Clock size={10} /> {dueLabel(reminder.dueAt)}{overdue ? ' · overdue' : ''}
           </span>
-        ) : <span className="mono text-[10px] text-[var(--muted)]">no due date</span>}
-        {reminder?.recurrence ? <span className="mono text-[9.5px] text-[var(--cyan)]">↻ {reminder.recurrence}</span> : null}
+        ) : <span className="mono text-[12px] text-[var(--muted)]">no due date</span>}
+        {reminder?.recurrence ? <span className="mono text-[11.5px] text-[var(--cyan)]">↻ {reminder.recurrence}</span> : null}
         {reminder && reminder.snoozeCount > 0 ? (
-          <span className={cn('mono rounded px-1 text-[9.5px]', locked ? 'bg-[var(--rose-soft)] text-[var(--rose)]' : 'bg-[var(--amber-soft)] text-[var(--amber)]')}>
+          <span className={cn('mono rounded px-1 text-[11.5px]', locked ? 'bg-[var(--rose-soft)] text-[var(--rose)]' : 'bg-[var(--amber-soft)] text-[var(--amber)]')}>
             snoozed {reminder.snoozeCount}×{locked ? ' · cap' : ''}
           </span>
         ) : null}
-        <span className="mono ml-auto text-[9.5px] text-[var(--muted)]">{relativeTime(capture.createdAt)}</span>
+        <span className="mono ml-auto text-[11.5px] text-[var(--muted)]">{relativeTime(capture.createdAt)}</span>
       </div>
       <div className="mt-1"><TagList tags={capture.tags} max={4} /></div>
 
       {locked ? (
         <div className="mt-2 rounded border border-[var(--rose)]/40 bg-[var(--rose-soft)] px-2 py-1.5">
-          <p className="mono text-[9.5px] text-[var(--rose)]">⚠️ Snooze limit reached — execute or drop:</p>
+          <p className="mono text-[11.5px] text-[var(--rose)]">⚠️ Snooze limit reached — execute or drop:</p>
           <div className="mt-1.5 flex flex-wrap gap-1">
             <ActionButton label="Done ✓" tone="emerald" onClick={() => act('done')} icon={<Check size={11} />} />
             <ActionButton label="Drop (Accept Failure)" tone="rose" onClick={() => act('drop')} icon={<X size={11} />} />
@@ -138,7 +138,7 @@ function CommitmentCard({
           <ActionButton label="Tomorrow" onClick={() => act('tomorrow')} icon={<Sunrise size={10} />} />
           <ActionButton label="+1w" onClick={() => act('week')} icon={<CalendarDays size={10} />} />
           <ActionButton label="Drop" tone="rose" onClick={() => act('drop')} />
-          <span className="mono ml-auto self-center text-[9px] text-[var(--muted)]">limit {floorMaxSnoozes}</span>
+          <span className="mono ml-auto self-center text-[11px] text-[var(--muted)]">limit {floorMaxSnoozes}</span>
         </div>
       )}
     </div>
@@ -153,7 +153,7 @@ function ActionButton({ label, onClick, tone = 'default', icon }: {
 }) {
   return (
     <button type="button" onClick={onClick}
-      className={cn('flex items-center gap-1 rounded border px-2 py-1 text-[10px] transition',
+      className={cn('flex items-center gap-1 rounded border px-2 py-1 text-[12px] transition',
         tone === 'emerald' ? 'border-[var(--emerald)]/60 text-[var(--emerald)] hover:bg-[var(--emerald-soft)]'
           : tone === 'rose' ? 'border-[var(--rose)]/50 text-[var(--rose)] hover:bg-[var(--rose-soft)]'
             : 'border-[var(--border)] text-[var(--hint)] hover:border-[var(--border-strong)] hover:text-[var(--text)]')}>

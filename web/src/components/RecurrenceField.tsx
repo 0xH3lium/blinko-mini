@@ -56,7 +56,7 @@ export function RecurrenceField({ value, onChange, compact }: {
         <Repeat size={11} className={cn('shrink-0', value ? 'text-[var(--emerald)]' : 'text-[var(--muted)]')} />
         {MODES.map((mode) => (
           <button key={mode.key} type="button" onClick={() => setMode(mode.key)}
-            className={cn('rounded border px-1.5 py-0.5 text-[10px]',
+            className={cn('rounded border px-1.5 py-0.5 text-[12px]',
               (parsed ? state.mode : 'none') === mode.key
                 ? 'border-[var(--emerald)] bg-[var(--emerald-soft)] text-[var(--emerald)]'
                 : 'border-[var(--border)] text-[var(--hint)] hover:text-[var(--text)]')}>
@@ -68,13 +68,13 @@ export function RecurrenceField({ value, onChange, compact }: {
       {state.mode === 'daily' || state.mode === 'weekly' ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <input type="time" value={state.time} onChange={(event) => update({ time: event.target.value })}
-            className="mono rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10.5px] outline-none focus:border-[var(--emerald)]" />
+            className="mono rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[12px] outline-none focus:border-[var(--emerald)]" />
           {state.mode === 'weekly' ? (
             <div className="flex items-center gap-0.5">
               {DAY_LABELS.map((label, day) => (
                 <button key={day} type="button" onClick={() => toggleDay(day)} title={DAY_NAMES[day]}
                   aria-pressed={state.days.includes(day)}
-                  className={cn('mono h-5 w-5 rounded border text-[9.5px]',
+                  className={cn('mono h-5 w-5 rounded border text-[11.5px]',
                     state.days.includes(day)
                       ? 'border-[var(--emerald)] bg-[var(--emerald)] text-[#05130d]'
                       : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]')}>
@@ -88,12 +88,12 @@ export function RecurrenceField({ value, onChange, compact }: {
 
       {state.mode === 'every' ? (
         <div className="mt-1.5 flex items-center gap-1.5">
-          <span className="mono text-[10px] text-[var(--muted)]">every</span>
+          <span className="mono text-[12px] text-[var(--muted)]">every</span>
           <input inputMode="numeric" value={state.count}
             onChange={(event) => update({ count: event.target.value.replace(/[^\d]/gu, '') })}
-            className="mono w-10 rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 text-center text-[10.5px] outline-none focus:border-[var(--emerald)]" />
+            className="mono w-10 rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 text-center text-[12px] outline-none focus:border-[var(--emerald)]" />
           <select value={state.unit} onChange={(event) => update({ unit: event.target.value as EveryUnit })}
-            className="mono rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 text-[10.5px] outline-none">
+            className="mono rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 text-[12px] outline-none">
             {UNITS.map((unit) => <option key={unit.key} value={unit.key}>{unit.label}</option>)}
           </select>
         </div>
@@ -101,14 +101,14 @@ export function RecurrenceField({ value, onChange, compact }: {
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {unrecognised ? (
-          <span className="mono text-[9.5px] text-[var(--rose)]">Unrecognised “{value}” — pick a pattern</span>
+          <span className="mono text-[11.5px] text-[var(--rose)]">Unrecognised “{value}” — pick a pattern</span>
         ) : value ? (
           <>
-            <span className="mono rounded bg-[var(--emerald-soft)] px-1 py-0.5 text-[9.5px] text-[var(--emerald)]">{describeRecurrence(value)}</span>
-            <span className="mono text-[9px] text-[var(--muted)]">{value}</span>
+            <span className="mono rounded bg-[var(--emerald-soft)] px-1 py-0.5 text-[11.5px] text-[var(--emerald)]">{describeRecurrence(value)}</span>
+            <span className="mono text-[11px] text-[var(--muted)]">{value}</span>
           </>
         ) : (
-          <span className="mono text-[9.5px] text-[var(--muted)]">no repeat — fires once</span>
+          <span className="mono text-[11.5px] text-[var(--muted)]">no repeat — fires once</span>
         )}
       </div>
     </div>

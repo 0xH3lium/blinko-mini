@@ -84,13 +84,13 @@ export function ConfirmDialog({
 
         <h2
           id="confirm-title"
-          className="mt-4 text-[23px] font-bold leading-tight tracking-[-0.03em] text-[var(--text)]"
+          className="mt-4 text-[26px] font-bold leading-tight tracking-[-0.03em] text-[var(--text)]"
         >
           {title}
         </h2>
         <p
           id="confirm-description"
-          className="mt-1.5 text-[13px] leading-relaxed text-[var(--hint)]"
+          className="mt-1.5 text-[14.5px] leading-relaxed text-[var(--hint)]"
         >
           {description}
         </p>
@@ -101,7 +101,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="h-11 flex-1 rounded-xl border border-[var(--border-strong)] text-[13px] font-semibold text-[var(--text)] transition hover:bg-[var(--surface-hover)] disabled:opacity-50"
+            className="h-11 flex-1 rounded-xl border border-[var(--border-strong)] text-[14.5px] font-semibold text-[var(--text)] transition hover:bg-[var(--surface-hover)] disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -110,7 +110,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy}
             className={cn(
-              'flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-[13px] font-semibold transition active:scale-[0.98] disabled:opacity-60',
+              'flex h-11 flex-1 items-center justify-center gap-2 rounded-xl text-[14.5px] font-semibold transition active:scale-[0.98] disabled:opacity-60',
               danger
                 ? 'bg-[var(--rose)] text-white hover:bg-[#dc2626]'
                 : 'bg-[var(--emerald)] text-[#05130d]',

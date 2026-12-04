@@ -75,30 +75,30 @@ export function CommandPalette({
                 else if (query.trim()) { onCapture('quick'); onClose(); }
               }
             }}
-            placeholder="Search captures (FTS + k: t: #tag), or jump…" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--muted)]" />
-          <span className="mono rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">esc</span>
+            placeholder="Search captures (FTS + k: t: #tag), or jump…" className="min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-[var(--muted)]" />
+          <span className="mono rounded border border-[var(--border)] px-1.5 py-0.5 text-[12px] text-[var(--muted)]">esc</span>
         </div>
         <div className="max-h-[55vh] overflow-y-auto p-1.5">
           {query.trim() ? (
             <div>
-              <div className="px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">{busy ? 'Searching…' : `Captures · ${results.length}`}</div>
+              <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">{busy ? 'Searching…' : `Captures · ${results.length}`}</div>
               {results.map((capture) => (
                 <button key={capture.id} type="button" onClick={() => { onSelect(capture); onClose(); }} className="flex w-full items-center gap-2 rounded px-2 py-2 text-left hover:bg-[var(--surface-hover)]">
                   <KindBadge capture={capture} />
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text)]" dir="auto">{capture.content}</span>
+                  <span className="min-w-0 flex-1 truncate text-[13.5px] text-[var(--text)]" dir="auto">{capture.content}</span>
                   <ArrowRight size={12} className="text-[var(--muted)]" />
                 </button>
               ))}
-              {!busy && results.length === 0 ? <p className="px-2 py-3 text-[11px] text-[var(--muted)]">No matches. Press Enter to capture this text.</p> : null}
+              {!busy && results.length === 0 ? <p className="px-2 py-3 text-[12.5px] text-[var(--muted)]">No matches. Press Enter to capture this text.</p> : null}
             </div>
           ) : null}
-          <div className="px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">Actions</div>
+          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">Actions</div>
           {actions.map((action) => (
             <button key={action.label} type="button" disabled={action.disabled} onClick={() => { action.run(); onClose(); }}
               className={cn('flex w-full items-center gap-2 rounded px-2 py-2 text-left hover:bg-[var(--surface-hover)] disabled:opacity-40')}>
               <span className="text-[var(--muted)]">{action.icon}</span>
-              <span className="flex-1 text-[12px] text-[var(--text)]">{action.label}</span>
-              <span className="mono text-[10px] text-[var(--muted)]">{action.hint}</span>
+              <span className="flex-1 text-[13.5px] text-[var(--text)]">{action.label}</span>
+              <span className="mono text-[12px] text-[var(--muted)]">{action.hint}</span>
             </button>
           ))}
         </div>

@@ -96,11 +96,11 @@ export function CaptureModal({
       <div className="flex max-h-[92dvh] w-full max-w-[720px] animate-rise flex-col rounded-t-xl border border-[var(--border-strong)] bg-[var(--surface)] sm:rounded-lg">
         <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-4 py-3">
           <Plus size={14} className="text-[var(--emerald)]" />
-          <h2 className="text-[13px] font-semibold text-[var(--text)]">New capture</h2>
+          <h2 className="text-[14.5px] font-semibold text-[var(--text)]">New capture</h2>
           <div className="ml-auto flex rounded border border-[var(--border-strong)] p-0.5">
             {([['quick', 'Quick'], ['commitment', 'Commitment'], ['batch', 'Batch']] as const).map(([value, label]) => (
               <button key={value} type="button" onClick={() => setMode(value)}
-                className={cn('rounded px-2.5 py-1 text-[10.5px] font-semibold', mode === value ? 'bg-[var(--emerald)] text-[#05130d]' : 'text-[var(--muted)] hover:text-[var(--text)]')}>
+                className={cn('rounded px-2.5 py-1 text-[12px] font-semibold', mode === value ? 'bg-[var(--emerald)] text-[#05130d]' : 'text-[var(--muted)] hover:text-[var(--text)]')}>
                 {label}
               </button>
             ))}
@@ -114,38 +114,38 @@ export function CaptureModal({
               <textarea value={quickText} onChange={(event) => setQuickText(event.target.value)} dir="auto" rows={8} autoFocus
                 onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void submit(); }}
                 placeholder="Type anything. Prefix with !do for a commitment, !bet for an optional bet. #tags, dates and URLs are parsed locally."
-                className="w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-3 text-[13px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
-              <label className="mt-3 flex items-center gap-2 text-[11px] text-[var(--hint)]">
+                className="w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-3 text-[14.5px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
+              <label className="mt-3 flex items-center gap-2 text-[12.5px] text-[var(--hint)]">
                 <input type="checkbox" checked={skipUrlFetch} onChange={(event) => setSkipUrlFetch(event.target.checked)} className="accent-[var(--emerald)]" /> Skip URL fetch
               </label>
-              <p className="mono mt-3 text-[10px] leading-relaxed text-[var(--muted)]">
+              <p className="mono mt-3 text-[12px] leading-relaxed text-[var(--muted)]">
                 !do / !floor · !bet · !pin / 📌 · !every 6h · !every daily 08:00 · #tag · natural dates only create reminders for commitments
               </p>
             </div>
           ) : mode === 'batch' ? (
             <div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--hint)]">
+              <div className="flex flex-wrap items-center gap-3 text-[12.5px] text-[var(--hint)]">
                 <span className="flex items-center gap-1"><Layers size={13} className="text-[var(--emerald)]" /> Split delimiter</span>
                 <label className="mono flex items-center gap-1"><input type="radio" checked={batchDelimiter === 'blank'} onChange={() => setBatchDelimiter('blank')} /> Blank line</label>
                 <label className="mono flex items-center gap-1"><input type="radio" checked={batchDelimiter === 'line'} onChange={() => setBatchDelimiter('line')} /> Every line</label>
               </div>
               <textarea value={batchText} onChange={(event) => setBatchText(event.target.value)} dir="auto" rows={12} autoFocus
                 placeholder={'First atomic note\n\nSecond atomic note\n\n!do a commitment that will not fit the cap becomes a log'}
-                className="mono mt-3 w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-3 text-[12px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
-              <p className="mono mt-2 text-[10px] text-[var(--emerald)]">{batchCount} captures detected · one transaction · overflow commitments fall back to logs</p>
+                className="mono mt-3 w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-3 text-[13.5px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
+              <p className="mono mt-2 text-[12px] text-[var(--emerald)]">{batchCount} captures detected · one transaction · overflow commitments fall back to logs</p>
             </div>
           ) : (
             <div className="space-y-4">
               <textarea value={content} onChange={(event) => setContent(event.target.value)} dir="auto" rows={4} autoFocus
                 placeholder="What did you promise? A due time is picked automatically if you leave it empty."
-                className="w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-3 text-[13px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
+                className="w-full resize-y rounded border border-[var(--border-strong)] bg-[#0b0f12] p-3 text-[14.5px] leading-relaxed outline-none focus:border-[var(--emerald)]" />
               <div className="flex flex-wrap items-center gap-3">
                 <div>
                   <Label>Tier</Label>
                   <div className="mt-1 flex gap-1">
                     {(['floor', 'bet'] as const).map((value) => (
                       <button key={value} type="button" onClick={() => setTier(value)}
-                        className={cn('mono rounded border px-2 py-1 text-[10px]', tier === value
+                        className={cn('mono rounded border px-2 py-1 text-[12px]', tier === value
                           ? value === 'floor' ? 'border-[var(--rose)] bg-[var(--rose-soft)] text-[var(--rose)]' : 'border-[var(--cyan)] bg-[rgba(34,211,238,0.1)] text-[var(--cyan)]'
                           : 'border-[var(--border)] text-[var(--hint)]')}>
                         {value}
@@ -156,7 +156,7 @@ export function CaptureModal({
                 <div className="min-w-[160px] flex-1">
                   <Label>Due (optional · smart default)</Label>
                   <input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)}
-                    className="mt-1 w-full rounded border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 text-[11px] outline-none focus:border-[var(--emerald)]" />
+                    className="mt-1 w-full rounded border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 text-[12.5px] outline-none focus:border-[var(--emerald)]" />
                 </div>
               </div>
               <div>
@@ -170,22 +170,22 @@ export function CaptureModal({
                 <div className="mt-1 flex flex-wrap items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface-2)] p-1.5">
                   {manualTags.map((tag) => (
                     <button key={tag} type="button" onClick={() => setManualTags((current) => current.filter((item) => item !== tag))}
-                      className="mono rounded bg-[var(--emerald-soft)] px-1.5 py-0.5 text-[10px] text-[var(--emerald)]">#{tag} ×</button>
+                      className="mono rounded bg-[var(--emerald-soft)] px-1.5 py-0.5 text-[12px] text-[var(--emerald)]">#{tag} ×</button>
                   ))}
                   <input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} dir="auto"
                     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTag(tagDraft); } }}
-                    placeholder="type + Enter" className="min-w-[110px] flex-1 bg-transparent px-1 text-[11px] outline-none" />
+                    placeholder="type + Enter" className="min-w-[110px] flex-1 bg-transparent px-1 text-[12.5px] outline-none" />
                 </div>
                 {suggestions.length ? (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {suggestions.map((tag) => (
-                      <button key={tag} type="button" onClick={() => addTag(tag)} className="mono rounded border border-[var(--border)] px-1.5 py-0.5 text-[9.5px] text-[var(--hint)] hover:text-[var(--text)]">#{tag}</button>
+                      <button key={tag} type="button" onClick={() => addTag(tag)} className="mono rounded border border-[var(--border)] px-1.5 py-0.5 text-[11.5px] text-[var(--hint)] hover:text-[var(--text)]">#{tag}</button>
                     ))}
                   </div>
                 ) : null}
               </div>
               {atCap ? (
-                <p className="rounded border border-[var(--rose)]/40 bg-[var(--rose-soft)] px-2 py-1.5 text-[10.5px] text-[var(--rose)]">
+                <p className="rounded border border-[var(--rose)]/40 bg-[var(--rose-soft)] px-2 py-1.5 text-[12px] text-[var(--rose)]">
                   Cap reached ({activeCommitments}/{cap}). Finish or drop an active commitment first — logs are never blocked.
                 </p>
               ) : null}
@@ -194,11 +194,11 @@ export function CaptureModal({
         </div>
 
         <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-4 py-3">
-          <span className="mono flex items-center gap-1 text-[10px] text-[var(--muted)]">
+          <span className="mono flex items-center gap-1 text-[12px] text-[var(--muted)]">
             {mode === 'commitment' ? <><Target size={10} /> {activeCommitments}/{cap} active</> : mode === 'batch' ? `${batchCount} notes · one transaction` : 'zero model calls'}
           </span>
           <button type="button" onClick={() => void submit()} disabled={busy || !canSubmit}
-            className="flex items-center gap-1.5 rounded bg-[var(--emerald)] px-3 py-1.5 text-[11px] font-semibold text-[#05130d] disabled:opacity-40">
+            className="flex items-center gap-1.5 rounded bg-[var(--emerald)] px-3 py-1.5 text-[12.5px] font-semibold text-[#05130d] disabled:opacity-40">
             {busy ? <LoaderCircle size={12} className="animate-spin" /> : <Check size={12} />}
             {mode === 'batch' ? 'Ingest batch' : mode === 'commitment' ? 'Open commitment' : 'Save'}
           </button>
@@ -209,5 +209,5 @@ export function CaptureModal({
 }
 
 function Label({ children }: { children: React.ReactNode }) {
-  return <div className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{children}</div>;
+  return <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{children}</div>;
 }
