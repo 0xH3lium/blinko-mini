@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import DOMPurify from 'dompurify';
 import {
-  ArrowDownUp, Check, CheckCheck, LoaderCircle, Pin, Search, Sparkles, Trash2, Undo2, WandSparkles, X,
+  ArrowDownUp, Check, CheckCheck, Clock, Inbox, LoaderCircle, Pin, Search, Sparkles, Trash2, Undo2, WandSparkles, X,
 } from 'lucide-react';
 import type { BulkAction, Capture, CaptureSort, CaptureStatus } from '../types/capture';
 import { cn, dueLabel, isOverdue, normalizeTag, relativeTime } from '../lib/utils';
-import { KindBadge, StatusBadge, TagList, Empty } from '../components/ui';
+import { KindBadge, StatusBadge, TagList } from '../components/ui';
 import type { Notify } from '../types/ui';
 
 const STATUS_FILTERS: Array<{ key: CaptureStatus | 'all'; label: string }> = [
@@ -20,6 +20,62 @@ const SORTS: Array<{ key: CaptureSort; label: string }> = [
   { key: 'due', label: 'Due' },
   { key: 'relevance', label: 'Relevance' },
 ];
+
+/** Small ghost button used in the bulk bar. */
+function BulkButton({
+  children, onClick, tone = 'default', icon,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  tone?: 'default' | 'emerald' | 'rose' | 'amber';
+  icon?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-medium transition active:scale-[0.97]',
+        tone === 'emerald' ? 'border-[var(--emerald)]/50 text-[var(--emerald)] hover:bg-[var(--emerald-soft)]'
+          : tone === 'rose' ? 'border-[var(--rose)]/45 text-[var(--rose)] hover:bg-[var(--rose-soft)]'
+            : tone === 'amber' ? 'border-[var(--amber)]/45 text-[var(--amber)] hover:bg-[var(--amber-soft)]'
+              : 'border-[var(--border-strong)] text-[var(--hint)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]',
+      )}
+    >
+      {icon}{children}
+    </button>
+  );
+}
+
+/** Icon-only card action; reveals its label on hover/focus. */
+function CardAction({
+  label, onClick, tone = 'default', icon, active,
+}: {
+  label: string;
+  onClick: () => void;
+  tone?: 'default' | 'emerald' | 'rose' | 'amber';
+  icon: React.ReactNode;
+  active?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={cn(
+        'rounded-md border border-transparent p-1.5 transition active:scale-90',
+        tone === 'emerald' ? 'text-[var(--muted)] hover:border-[var(--emerald)]/30 hover:bg-[var(--emerald-soft)] hover:text-[var(--emerald)]'
+          : tone === 'rose' ? 'text-[var(--muted)] hover:border-[var(--rose)]/30 hover:bg-[var(--rose-soft)] hover:text-[var(--rose)]'
+            : tone === 'amber' ? 'text-[var(--muted)] hover:border-[var(--amber)]/30 hover:bg-[var(--amber-soft)] hover:text-[var(--amber)]'
+              : 'text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]',
+        active && 'text-[var(--amber)]',
+      )}
+    >
+      {icon}
+    </button>
+  );
+}
 
 export function LogView({
   captures, total, query, onQuery, status, onStatus, sort, onSort, trashMode, onTrashMode,
@@ -74,131 +130,229 @@ export function LogView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 border-b border-[var(--border)] bg-[#0a0d10] px-3 py-2">
+      {/* ---------------------------------------------------------------- toolbar */}
+      <div className="shrink-0 border-b border-[var(--border)] bg-gradient-to-b from-[#0c1014] to-[#0a0d10] px-3 pb-2.5 pt-2.5">
         <div className="flex items-center gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2 rounded border border-[var(--border-strong)] bg-[var(--surface-2)] px-2 py-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-2.5 py-2 transition focus-within:border-[var(--emerald)]/50 focus-within:bg-[var(--surface)]">
             <Search size={13} className="shrink-0 text-[var(--muted)]" />
             <input
               value={query}
               onChange={(event) => onQuery(event.target.value)}
               dir="auto"
-              placeholder="Search · k:commitment  #tag  due:today  has:url"
+              placeholder="Search · b:commitment  #tag  due:today  has:url"
               className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--muted)]"
             />
-            {query ? <button type="button" onClick={() => onQuery('')} className="text-[var(--muted)] hover:text-[var(--text)]"><X size={12} /></button> : null}
+            {query ? (
+              <button type="button" onClick={() => onQuery('')} title="Clear search"
+                className="shrink-0 rounded p-0.5 text-[var(--muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text)]">
+                <X size={12} />
+              </button>
+            ) : (
+              <span className="mono hidden shrink-0 rounded border border-[var(--border)] px-1 py-px text-[9px] text-[var(--muted)] sm:block">/</span>
+            )}
           </div>
           <button
             type="button"
             onClick={() => onTrashMode(!trashMode)}
             title="Trash"
-            className={cn('flex items-center gap-1 rounded border px-2 py-1.5 text-[11px]',
-              trashMode ? 'border-[var(--rose)] bg-[var(--rose-soft)] text-[var(--rose)]' : 'border-[var(--border-strong)] text-[var(--hint)] hover:text-[var(--text)]')}
+            className={cn(
+              'flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition active:scale-[0.97]',
+              trashMode
+                ? 'border-[var(--rose)]/60 bg-[var(--rose-soft)] text-[var(--rose)]'
+                : 'border-[var(--border-strong)] text-[var(--hint)] hover:border-[var(--rose)]/40 hover:text-[var(--text)]',
+            )}
           >
-            <Trash2 size={12} /> <span className="hidden sm:inline">Trash</span>
+            <Trash2 size={13} /> <span className="hidden sm:inline">Trash</span>
           </button>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {trashMode ? (
-            <span className="mono text-[10px] text-[var(--rose)]">soft-deleted · restore or empty</span>
+            <>
+              <span className="mono flex items-center gap-1.5 rounded-md border border-[var(--rose)]/30 bg-[var(--rose-soft)] px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--rose)]">
+                <Trash2 size={10} /> soft-deleted
+              </span>
+              {total > 0 ? (
+                <button type="button" onClick={onEmptyTrash}
+                  className="rounded-md border border-[var(--rose)]/50 px-2 py-1 text-[10px] text-[var(--rose)] transition hover:bg-[var(--rose-soft)]">
+                  Empty trash
+                </button>
+              ) : null}
+            </>
           ) : (
-            STATUS_FILTERS.map((item) => (
-              <button key={item.key} type="button" onClick={() => onStatus(item.key)}
-                className={cn('rounded border px-2 py-1 text-[10.5px]',
-                  status === item.key ? 'border-[var(--emerald)] bg-[var(--emerald-soft)] text-[var(--emerald)]' : 'border-[var(--border)] text-[var(--hint)] hover:text-[var(--text)]')}>
-                {item.label}
-              </button>
-            ))
+            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)]/70 p-0.5">
+              {STATUS_FILTERS.map((item) => (
+                <button key={item.key} type="button" onClick={() => onStatus(item.key)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-[10.5px] font-medium tracking-wide transition',
+                    status === item.key
+                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] shadow-[inset_0_0_0_1px_rgba(52,211,153,0.28)]'
+                      : 'text-[var(--hint)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]',
+                  )}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
           )}
-          <span className="mono ml-auto flex items-center gap-1 text-[10px] text-[var(--muted)]">
-            <ArrowDownUp size={10} />
-            <select value={sort} onChange={(event) => onSort(event.target.value as CaptureSort)}
-              className="rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-0.5 text-[10px] outline-none">
+
+          <span className="mono text-[10px] tabular text-[var(--muted)]">
+            {total} {total === 1 ? 'item' : 'items'}
+          </span>
+
+          <div className="ml-auto flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-2)]/70 px-1.5 py-1">
+            <ArrowDownUp size={10} className="text-[var(--muted)]" />
+            <select
+              value={sort}
+              onChange={(event) => onSort(event.target.value as CaptureSort)}
+              aria-label="Sort captures"
+              className="cursor-pointer bg-transparent text-[10.5px] text-[var(--hint)] outline-none"
+            >
               {SORTS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
             </select>
-          </span>
-          <span className="mono text-[10px] text-[var(--muted)]">{total}</span>
-          {trashMode && total > 0 ? (
-            <button type="button" onClick={onEmptyTrash} className="rounded border border-[var(--rose)]/60 px-2 py-0.5 text-[10px] text-[var(--rose)] hover:bg-[var(--rose-soft)]">Empty trash</button>
-          ) : null}
+          </div>
         </div>
       </div>
 
+      {/* ---------------------------------------------------------------- bulk bar */}
       {selected.size > 0 ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-1.5">
-          <button type="button" onClick={toggleAll} className="flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[10.5px] text-[var(--hint)]">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--emerald)]/25 bg-[var(--emerald-soft)] px-3 py-2">
+          <button type="button" onClick={toggleAll}
+            className="flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[10.5px] text-[var(--hint)] transition hover:text-[var(--text)]">
             {allSelected ? <X size={11} /> : <CheckCheck size={11} />} {allSelected ? 'Clear' : 'All'}
           </button>
-          <span className="mono text-[10px] text-[var(--emerald)]">{selected.size} selected</span>
+          <span className="mono rounded-md bg-[var(--emerald)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--emerald)] tabular">
+            {selected.size} selected
+          </span>
           {trashMode ? (
-            <button type="button" onClick={() => onBulk(selectedIds, { type: 'restore' })} className="flex items-center gap-1 rounded border border-[var(--emerald)]/60 px-2 py-1 text-[10.5px] text-[var(--emerald)]"><Undo2 size={11} /> Restore</button>
+            <BulkButton tone="emerald" icon={<Undo2 size={11} />} onClick={() => onBulk(selectedIds, { type: 'restore' })}>Restore</BulkButton>
           ) : (
             <>
-              <button type="button" onClick={() => onBulk(selectedIds, { type: 'status', value: 'done' })} className="rounded border border-[var(--border)] px-2 py-1 text-[10.5px] text-[var(--emerald)]">Done</button>
-              <button type="button" onClick={() => onBulk(selectedIds, { type: 'status', value: 'dropped' })} className="rounded border border-[var(--border)] px-2 py-1 text-[10.5px] text-[var(--hint)]">Drop</button>
-              <button type="button" onClick={() => onBulk(selectedIds, { type: 'isPinned', value: true })} className="rounded border border-[var(--border)] px-2 py-1 text-[10.5px] text-[var(--hint)]">Pin</button>
-              <button type="button" onClick={() => onBulk(selectedIds, { type: 'trash' })} className="rounded border border-[var(--border)] px-2 py-1 text-[10.5px] text-[var(--rose)]">Trash</button>
+              <BulkButton tone="emerald" onClick={() => onBulk(selectedIds, { type: 'status', value: 'done' })}>Done</BulkButton>
+              <BulkButton onClick={() => onBulk(selectedIds, { type: 'status', value: 'dropped' })}>Drop</BulkButton>
+              <BulkButton tone="amber" onClick={() => onBulk(selectedIds, { type: 'isPinned', value: true })}>Pin</BulkButton>
+              <BulkButton tone="rose" icon={<Trash2 size={11} />} onClick={() => onBulk(selectedIds, { type: 'trash' })}>Trash</BulkButton>
               <span className="flex items-center gap-1">
-                <input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') addTagToSelection(); }}
-                  placeholder="+tag" className="w-16 rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 py-1 text-[10px] outline-none" />
-                <button type="button" onClick={addTagToSelection} className="rounded border border-[var(--border)] px-1.5 py-1 text-[10.5px] text-[var(--hint)]">Tag</button>
+                <input
+                  value={tagDraft}
+                  onChange={(event) => setTagDraft(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter') addTagToSelection(); }}
+                  placeholder="+tag"
+                  className="w-16 rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] px-1.5 py-1 text-[10px] outline-none placeholder:text-[var(--muted)] focus:border-[var(--emerald)]/50"
+                />
+                <BulkButton onClick={addTagToSelection}>Tag</BulkButton>
               </span>
-              <button type="button" onClick={() => onExtract(selectedIds)} className="flex items-center gap-1 rounded border border-[var(--emerald)]/50 px-2 py-1 text-[10.5px] text-[var(--emerald)]">
-                <WandSparkles size={10} /> Extract
-              </button>
+              <BulkButton tone="emerald" icon={<WandSparkles size={10} />} onClick={() => onExtract(selectedIds)}>Extract</BulkButton>
             </>
           )}
         </div>
       ) : null}
 
+      {/* ---------------------------------------------------------------- list */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-20 sm:pb-0">
         {captures.length === 0 ? (
-          <Empty>{trashMode ? 'Trash is empty.' : query ? 'No captures match that query.' : 'Nothing captured yet. Press ⌘M or the Capture button.'}</Empty>
+          <div className="flex flex-col items-center justify-center px-6 py-24 text-center">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]">
+              {trashMode ? <Trash2 size={18} /> : <Inbox size={18} />}
+            </span>
+            <p className="mt-3 text-[12.5px] text-[var(--hint)]">
+              {trashMode ? 'Trash is empty.' : query ? 'No captures match that query.' : 'Nothing captured yet.'}
+            </p>
+            {!trashMode && !query ? (
+              <p className="mono mt-1 text-[10px] text-[var(--muted)]">Press ⌘M or hit Capture to add the first one.</p>
+            ) : null}
+          </div>
         ) : null}
-        <ul className="grid grid-cols-1 lg:grid-cols-2 lg:gap-2 lg:p-2 2xl:grid-cols-3">
+
+        <ul className="grid grid-cols-1 lg:grid-cols-2 lg:gap-2.5 lg:p-2.5 2xl:grid-cols-3">
           {captures.map((capture) => {
             const checked = selected.has(capture.id);
-            const snippet = capture.snippet ? DOMPurify.sanitize(capture.snippet, { ALLOWED_TAGS: ['mark'], ALLOWED_ATTR: [] }) : null;
+            const isSelected = selectedId === capture.id;
+            const overdue = capture.reminder ? isOverdue(capture.reminder.dueAt) : false;
+            const snippet = capture.snippet
+              ? DOMPurify.sanitize(capture.snippet, { ALLOWED_TAGS: ['mark'], ALLOWED_ATTR: [] })
+              : null;
             return (
-              <li key={capture.id} className={cn('group flex min-w-0 gap-2 border-b border-[var(--border)] px-3 py-2.5 transition lg:gap-2.5 lg:rounded-lg lg:border lg:px-4 lg:py-3',
-                selectedId === capture.id ? 'bg-[var(--surface-hover)]' : 'bg-[#090b0d] hover:bg-[var(--surface)]')}>
-                <button type="button" onClick={() => toggle(capture.id)} aria-label="Select"
-                  className={cn('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border',
-                    checked ? 'border-[var(--emerald)] bg-[var(--emerald)] text-[#05130d]' : 'border-[var(--border-strong)] text-transparent')}>
-                  <Check size={11} />
+              <li
+                key={capture.id}
+                className={cn(
+                  'group relative flex min-w-0 gap-2.5 overflow-hidden border-b border-[var(--border)] px-3 py-3 transition-colors',
+                  'lg:rounded-xl lg:border lg:px-3.5 lg:py-3',
+                  isSelected
+                    ? 'bg-[var(--surface-hover)] lg:border-[var(--emerald)]/45 lg:shadow-card'
+                    : 'bg-[#090b0d] hover:bg-[var(--surface)] lg:border-[var(--border)] lg:bg-[var(--surface)]/50 lg:hover:border-[var(--border-strong)] lg:hover:bg-[var(--surface)]',
+                  checked && 'bg-[var(--emerald-soft)]/40',
+                )}
+              >
+                {/* status rail */}
+                <span
+                  aria-hidden
+                  className={cn('absolute inset-y-0 left-0 hidden w-[2px] lg:block',
+                    overdue ? 'bg-[var(--rose)]'
+                      : capture.isPinned ? 'bg-[var(--amber)]'
+                        : capture.status === 'done' ? 'bg-[var(--emerald)]/60'
+                          : capture.kind === 'commitment' ? 'bg-[var(--cyan)]/50'
+                            : 'bg-transparent')}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => toggle(capture.id)}
+                  aria-label={checked ? 'Deselect' : 'Select'}
+                  className={cn(
+                    'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition active:scale-90',
+                    checked
+                      ? 'border-[var(--emerald)] bg-[var(--emerald)] text-[#05130d]'
+                      : 'border-[var(--border-strong)] text-transparent hover:border-[var(--emerald)]/60 hover:bg-[var(--emerald-soft)]',
+                  )}
+                >
+                  <Check size={11} strokeWidth={3} />
                 </button>
+
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <KindBadge capture={capture} />
                     <StatusBadge status={capture.status} />
-                    {capture.isPinned ? <Pin size={10} className="text-[var(--amber)]" /> : null}
+                    {capture.isPinned ? <Pin size={10} className="shrink-0 text-[var(--amber)]" /> : null}
                     {capture.reminder ? (
-                      <span className={cn('mono text-[9.5px]', isOverdue(capture.reminder.dueAt) ? 'text-[var(--rose)]' : 'text-[var(--hint)]')}>
-                        ⏰ {dueLabel(capture.reminder.dueAt)}
+                      <span className={cn('mono flex items-center gap-1 text-[9.5px] tabular',
+                        overdue ? 'text-[var(--rose)]' : 'text-[var(--hint)]')}>
+                        <Clock size={9} /> {dueLabel(capture.reminder.dueAt)}
                         {capture.reminder.snoozeCount > 0 ? ` · ${capture.reminder.snoozeCount}×` : ''}
                       </span>
                     ) : null}
                     <span className="mono ml-auto shrink-0 text-[9.5px] text-[var(--muted)]">{relativeTime(capture.createdAt)}</span>
                   </div>
-                  <button type="button" onClick={() => onSelect(capture)} dir="auto" className="mt-1 block w-full text-left">
+
+                  <button
+                    type="button"
+                    onClick={() => onSelect(capture)}
+                    dir="auto"
+                    className="snippet mt-1.5 block w-full text-left"
+                  >
                     {snippet ? (
                       <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)] lg:line-clamp-4 lg:text-[13px]" dangerouslySetInnerHTML={{ __html: snippet }} />
                     ) : (
                       <span className="line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text)] lg:line-clamp-4 lg:text-[13px]">{capture.content}</span>
                     )}
                   </button>
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                     <TagList tags={capture.tags} />
-                    {capture.sourceUrl ? <span className="mono truncate text-[9.5px] text-[var(--cyan)]">{capture.urlTitle || capture.sourceUrl}</span> : null}
-                    <span className="ml-auto flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                    {capture.sourceUrl ? (
+                      <span className="mono truncate text-[9.5px] text-[var(--cyan)]">{capture.urlTitle || capture.sourceUrl}</span>
+                    ) : null}
+                    <span className="ml-auto flex items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                       {trashMode ? (
-                        <button type="button" onClick={() => onRestore(capture.id)} title="Restore" className="rounded p-1 text-[var(--muted)] hover:text-[var(--emerald)]"><Undo2 size={12} /></button>
+                        <CardAction label="Restore" tone="emerald" icon={<Undo2 size={13} />} onClick={() => onRestore(capture.id)} />
                       ) : (
                         <>
-                          <button type="button" onClick={() => onPin(capture)} title={capture.isPinned ? 'Unpin' : 'Pin'} className={cn('rounded p-1 hover:text-[var(--amber)]', capture.isPinned ? 'text-[var(--amber)]' : 'text-[var(--muted)]')}><Pin size={12} /></button>
-                          {capture.status === 'active' ? <button type="button" onClick={() => onDone(capture)} title="Mark done" className="rounded p-1 text-[var(--muted)] hover:text-[var(--emerald)]"><CheckCheck size={12} /></button> : null}
-                          <button type="button" onClick={() => onExtract([capture.id])} title="Extract" className="rounded p-1 text-[var(--muted)] hover:text-[var(--emerald)]"><Sparkles size={12} /></button>
-                          <button type="button" onClick={() => onDelete(capture)} title="Trash" className="rounded p-1 text-[var(--muted)] hover:text-[var(--rose)]"><Trash2 size={12} /></button>
+                          <CardAction label={capture.isPinned ? 'Unpin' : 'Pin'} tone="amber" active={capture.isPinned}
+                            icon={<Pin size={13} />} onClick={() => onPin(capture)} />
+                          {capture.status === 'active' ? (
+                            <CardAction label="Mark done" tone="emerald" icon={<CheckCheck size={13} />} onClick={() => onDone(capture)} />
+                          ) : null}
+                          <CardAction label="Extract" tone="emerald" icon={<Sparkles size={13} />} onClick={() => onExtract([capture.id])} />
+                          <CardAction label="Move to trash" tone="rose" icon={<Trash2 size={13} />} onClick={() => onDelete(capture)} />
                         </>
                       )}
                     </span>
@@ -208,9 +362,11 @@ export function LogView({
             );
           })}
         </ul>
+
         {hasMore ? (
-          <div className="flex justify-center py-3">
-            <button type="button" onClick={onLoadMore} className="flex items-center gap-1.5 rounded border border-[var(--border-strong)] px-3 py-1.5 text-[11px] text-[var(--hint)] hover:text-[var(--text)]">
+          <div className="flex justify-center py-4">
+            <button type="button" onClick={onLoadMore}
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3.5 py-1.5 text-[11px] text-[var(--hint)] transition hover:border-[var(--emerald)]/40 hover:text-[var(--text)] active:scale-[0.98]">
               <LoaderCircle size={11} /> Load more
             </button>
           </div>
